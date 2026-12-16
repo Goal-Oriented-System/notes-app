@@ -1,23 +1,47 @@
-{% load static %}<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>BeeDesk · Local workspace</title>
-  <link rel="stylesheet" href="{% static 'host.css' %}">
-</head>
-<body>
-  <header><strong>BeeDesk</strong><span>Local development</span></header>
-  <main>
-    <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true">
-      <path fill="#ffe8a3" d="M4 9h38v42H4z"/>
-      <path fill="#186455" d="M13 4h38v31L40 46H13z"/>
-      <path fill="#90d9bb" d="M40 46V35h11z"/>
-      <path stroke="white" stroke-width="2" d="M21 14h22M21 21h22M21 28h13"/>
-    </svg>
-    <h1>Your local workspace is running.</h1>
-    <p>The GoOSe project and Notes APIs are available. Browser sign-in and editing are still in development.</p>
-    <p class="path">Project API &nbsp; <code>{% url 'projects' %}</code> &nbsp; · &nbsp; Bearer required</p>
-  </main>
-</body>
-</html>
+{% extends "base.html" %}
+{% block content %}
+{% if not current %}
+<p class="tag">Your account</p><h1>Workspaces</h1>
+{% for org, action in invites %}
+<form action="{{ action.url }}" method="post" class="row">{% include 'binding.html' %}Invitation to {{ org.name }} <button>Accept invitation</button></form>
+{% endfor %}
+<section>{% for space in spaces %}
+<a class="row" href="{% url 'workspace' space.key %}"><strong>{{ space.name }}</strong><small>{{ space.get_kind_display }} · {{ space.key|slice:"-6:" }} ↗</small></a>
+{% empty %}Ask the local operator to set up your personal workspace.{% endfor %}</section>
+<h2>New shared workspace</h2>
+<form action="{{ create.url }}" method="post">{% include 'binding.html' with action=create %}
+<label for="name">Organization name</label><div class="line"><input id="name" name="name" maxlength="120" required><button>Create workspace</button></div></form>
+{% else %}
+<p class="tag"><a href="{% url 'workspace' current.key %}">{{ current.name }}</a> / {{ current.key|slice:"-6:" }}</p>
+{% if section == 'workspace' %}
+<h1>{{ current.name }}</h1>
+{% if routine %}<a href="{% url 'desk-notes' current.key %}" class="row"><strong>Notes</strong><span>Open notes →</span></a>{% endif %}
+{% if projects %}<a href="{% url 'desk-projects' current.key %}" class="row"><strong>GoOSe</strong><span>View projects →</span></a>{% else %}<p>No projects available. Ask the owner for access.</p>{% endif %}
+{% if setup %}<form action="{{ setup.url }}" method="post">{% include 'binding.html' with action=setup %}<button>Set up workspace</button></form>{% endif %}
+{% if invite %}
+<h2>Members</h2>
+<form method="post" action="{{ invite.url }}">{% include 'binding.html' with action=invite %}
+<label for="username">Invite by account name</label><div class="line"><input required id="username" name="username" maxlength="150"><button>Invite</button></div></form>
+<p>Joining gives membership only. Grant editing access separately for the default project.</p>
+{% for account, remove, grant in people %}
+<div class="row">{{ account.username }}
+{% if grant %}<form action="{{ grant.url }}" method="post">{% include 'binding.html' with action=grant %}<button>Grant project access</button></form>{% endif %}
+<form action="{{ remove.url }}" method="post">{% include 'binding.html' with action=remove %}<button class="quiet">Remove member</button></form></div>
+{% endfor %}
+{% for account, action in pending %}
+<form action="{{ action.url }}" method="post" class="row">{% include 'binding.html' %}{{ account.username }} · Invited <button class="quiet">Cancel invitation</button></form>
+{% endfor %}
+{% endif %}
+{% elif section == 'projects' %}
+<h1>GoOSe projects</h1>
+{% for project in projects %}<div class="row"><strong>{{ project.title }}</strong><small>Revision {{ project.head_rev }}</small></div>{% endfor %}
+{% elif note %}
+<a href="{% url 'desk-notes' current.key %}">← Notes</a><h1>{{ note.title }}</h1>
+<article>{{ note.body|linebreaks }}{% for part in note.sections %}{{ part.body|linebreaks }}{% endfor %}</article>
+{% else %}
+<h1>Notes</h1>
+{% for item in notes %}<a class="row" href="{% url 'desk-note' current.key routine.pk item.id %}">{{ item.title }} <small>v{{ item.version }} →</small></a>
+{% empty %}<p>No notes in this workspace yet.</p>{% endfor %}
+{% endif %}
+{% endif %}
+{% endblock %}

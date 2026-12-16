@@ -1,1 +1,1 @@
-goose-api @ git+https://github.com/Goal-Oriented-System/goose-api.git@1ccef637794c34bfaefa978e9a86ff086febb11d
+goose-api @ git+https://github.com/Goal-Oriented-System/goose-api.git@ac46b163e2af77a06d6f5261f111449eec1bbfeb

@@ -1,8 +1,8 @@
 # goose-example-app
 
-A local Django host for BeeDesk with a landing page, the GoOSe project API
-and [Notes](NOTES.md). Access to records and history
-requires an individual bearer. Browser login and editing follow later.
+BeeDesk is a local Django host for [Notes](NOTES.md) and GoOSe.
+One login opens workspace navigation, current notes and project lists.
+Editing and the common history browser follow in later slices.
 
 ## Local setup
 
@@ -31,18 +31,49 @@ Use only on loopback. The project API at /api/v1/projects/ requires a
 separately provisioned individual bearer. A superuser account alone
 confers no project access. Legacy public goals are absent.
 
+## Accounts and navigation
+
+Use a fresh synthetic installation. Migration installs Django database sessions
+and the API workspace schema including 0010. The host overrides the interactive
+and noninteractive createsuperuser command to provision a confirmed human,
+personal space, creator grant, default project and routine goal together.
+For a regular account run `python manage.py human alice` and enter the password
+twice. To backfill a known human use
+`python manage.py human alice --backfill-confirmed-human`. Backfill is
+idempotent. Neither raw user creation nor sign-in provisions anything.
+
+Sign in and open Personal. From All workspaces, create a shared organization,
+invite an existing username, and have that person accept from their own home
+page. The owner separately selects Grant project access for a member to allow
+view and change on the designated project only. Removal also removes those
+rights. Open two organizations in separate tabs. Each address uses its own
+workspace key and the menu shows a short key suffix to distinguish equal names.
+The Notes link requires a live accessible default. GoOSe lists permitted
+projects. The owner can run setup for an unconfigured workspace. The host
+creates a fresh default with scoped creation rights or reuses the explicit
+binding. Binding a different existing project and goal is a trusted operator
+service in GoOSe, outside the browser controls.
+
+All setup commands are CSRF-protected POSTs bound to login, user and route.
+The host locks the current database login and account and uses trusted Django
+setup services. Read actors and project forms never administer organizations.
+GET navigation and login do not start work sessions. Responses are uncached.
+Sign out from the account menu. Other tabs must sign in on their next request.
+To reset, stop the server and move .local to a private backup outside the
+checkout. Migrate and create new accounts. Keep old snapshots offline.
+
 ## Dependency and rollback
 
 This host consumes the upstream package. GoOSe never fetches the host.
-B01 pin on the verified DEV_REFOCUS merge of Goal-Oriented-System/goose-api:
+B04/B05 pin on the verified DEV_REFOCUS merge of Goal-Oriented-System/goose-api:
 
-- Git SHA `1ccef637794c34bfaefa978e9a86ff086febb11d`
+- Git SHA `ac46b163e2af77a06d6f5261f111449eec1bbfeb`
 - Wheel `goose_api-0.1.0.dev0-py3-none-any.whl`
-- SHA-256 `8aadf8660d788047a84c1a6c29b37809dea2c419743daac1c1917f47b9db5d50`
+- SHA-256 `31653146d0a917dd56ef8457e76b0ccfc7c8e7f09d7743099bf18fb2ce78e569`
 
 Pip builds from the immutable Git requirement. The fixed timestamp avoids
 a different ZIP header when reproducing the wheel. For a byte-verified
-installation follow [the pinned build instructions](https://github.com/Goal-Oriented-System/goose-api/blob/1ccef637794c34bfaefa978e9a86ff086febb11d/INSTALL.md#reproduce-a-pinned-wheel)
+installation follow [the pinned build instructions](https://github.com/Goal-Oriented-System/goose-api/blob/ac46b163e2af77a06d6f5261f111449eec1bbfeb/INSTALL.md#reproduce-a-pinned-wheel)
 with the SHA and digest above, then install the checked wheel directly
 in place of the requirements step. CI builds that artifact separately,
 verifies the digest on both sides of the transfer and passes only the
@@ -64,7 +95,7 @@ and the new SHA is on the upstream integration branch. Use
 upstream fetch. Update the single requirements pin, CI and this record
 together. Keep the previous host revision with its wheel and a matching
 local database snapshot. Restore only a compatible pair, preserving
-revocations. This first host has no preceding package pin.
+revocations. The previous B01 pin was 1ccef637794c34bfaefa978e9a86ff086febb11d.
 
 ## Checks
 
@@ -83,3 +114,8 @@ For a disposable PostgreSQL 16 service on loopback install
 `psycopg[binary]>=3.2,<4` separately and set EXAMPLE_TEST_PGPORT and
 EXAMPLE_TEST_PGPASSWORD for its postgres user with test database creation
 rights. Run `python manage.py test --settings=config.postgres_ci -v2`.
+
+For the separate synthetic Chromium walkthrough, install Playwright and
+Chromium in a test environment and run `python tests/browser.py`. It uses
+an isolated copy and a loopback server. Set HOST_PYTHON to the host virtual
+environment's Python if the browser driver runs in a separate environment.

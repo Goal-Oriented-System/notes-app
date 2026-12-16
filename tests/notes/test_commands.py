@@ -205,6 +205,7 @@ class NotesTests(NotesFixture, APITestCase):
 
     def test_revoked_readonly_shared_and_inactive_sessions(self):
         headers = dict(HTTP_X_WORK_SESSION=str(self.sid), format='json')
+        self.project.organization.membership_set.create(user=get_api_user())
         self.team.members.add(get_api_user())
         shared = APIClient()
         shared.credentials(HTTP_X_GOS_TOKEN='legacy')

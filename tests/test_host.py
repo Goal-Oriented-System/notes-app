@@ -23,8 +23,9 @@ class HostTests(SimpleTestCase):
         self.assertFalse(hasattr(settings, 'GOS_TOKEN'))
 
     def test_home(self):
-        page = self.client.get('/')
-        self.assertTemplateUsed(page, 'home.html')
+        self.assertEqual(self.client.get('/').status_code, 302)
+        page = self.client.get('/login/')
+        self.assertTemplateUsed(page, 'login.html')
         self.assertContains(page, 'BeeDesk')
         self.assertContains(page, '/static/host.css')
         self.assertTrue(finders.find('host.css'))

@@ -1,9 +1,32 @@
-body { margin: 0; background: #f8f9f4; color: #173d38; font: 1.05rem/1.6 system-ui, sans-serif; }
-header { display: flex; justify-content: space-between; align-items: center; padding: 1rem 6%; background: #133333; color: white; }
-header strong { font-size: 1.3rem; letter-spacing: -.04em; }
-header span { font-size: .8rem; color: #bde5d5; }
-main { margin: 12vh auto; padding: 0 6%; max-width: 38rem; }
-h1 { margin: 1.2rem 0; font: 500 clamp(2.6rem, 6vw, 4.5rem)/1.07 Georgia, serif; letter-spacing: -.045em; }
-p { color: #455f59; max-width: 33rem; }
-.path { border-top: 1px solid #c5d6cf; padding-top: 1.25rem; margin-top: 2rem; font-size: .875rem; }
-code { color: #175e51; }
+* { box-sizing: border-box }
+body { margin:0; background:#f9faf6; color:#183e39; font: 1rem/1.55 system-ui,sans-serif }
+header { background:#143d38; color:#fff }
+nav, .line, .row, .brand { display:flex; align-items:center; gap:1rem; flex-wrap:wrap }
+nav { margin:auto; padding:.8rem 4%; max-width:82rem; gap:1.6rem }
+a { color:inherit; text-underline-offset:.3em }
+nav a, .row { text-decoration:none }
+.brand { gap:.55rem; font-weight:760; font-size:1.25rem; letter-spacing:-.04em }
+nav a:hover, [aria-current] { color:#ffda84 }
+details { position:relative }
+summary { cursor:pointer; overflow-wrap:anywhere }
+.account { margin-left:auto }
+.menu { position:absolute; top:2.3rem; left:0; z-index:2; background:white; color:#183e39; min-width:12rem; box-shadow:0 8px 24px #1234; padding:.4rem; border-radius:.5rem }
+.menu a { display:block; padding:.6rem; overflow-wrap:anywhere }
+.menu a:hover, a.row:hover { background:#e6f3eb; color:#126047 }
+.account .menu { left:auto; right:0; min-width:8rem }
+main { width:min(46rem,90%); margin:4rem auto; overflow-wrap:anywhere }
+h1 { font-size:clamp(2rem,5vw,3.25rem); line-height:1.12; letter-spacing:-.05em; margin:.6rem 0 2rem }
+h2 { margin:2.6rem 0 .7rem; letter-spacing:-.03em; font-size:1.35rem }
+p, small { color:#516b68 }
+.tag { font-size:.78rem; text-transform:uppercase; font-weight:700; letter-spacing:.1em; margin:0 }
+.row { justify-content:space-between; padding:1.1rem .75rem; border-bottom:1px solid #cfdcd4 }
+input, button { color:inherit; font:inherit; padding:.65rem 1rem; border-radius:.4rem; border:1px solid #a8bcb7; min-width:0; max-width:100% }
+button { background:#166455; color:white; border-color:transparent; font-weight:600; cursor:pointer }
+button:hover { background:#0e483d }
+button.quiet { color:#7f3326; background:white; border-color:#dabbb7 }
+input { flex:1 1 13rem }
+label { display:block; margin-bottom:.4rem; font-size:.92rem; font-weight:600 }
+.login { margin:10vh auto; max-width:23rem }
+.login input, .login button { width:100%; margin-bottom:1rem }
+.errorlist { color:#942f23 }
+@media(max-width:620px) { nav { gap:.7rem } .brand { width:100% } main { margin:2rem auto } .menu { max-width:80vw } }
