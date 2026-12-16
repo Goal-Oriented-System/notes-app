@@ -51,6 +51,8 @@ routes = dict(other=reverse('workspace', args=[other.key]), shared=reverse('work
               personal=reverse('documents:create_note', args=[personal.key, personal.workspacedefault.project_id]))
 for name in ('body', 'title', 'unchanged', 'section', 'draft'):
     note = write('create_note', title='Plan\nA', body='First\r\nSecond\rThird')
+    if name == 'draft':
+        routes['choose'] = url('membership', note)
     if name == 'section':
         result = apply(actor, project.pk, session.pk, 'add_section', dict(version=1, body='\r\nPart\rA\n'),
                        key='part', note_id=note)['result']
@@ -58,6 +60,8 @@ for name in ('body', 'title', 'unchanged', 'section', 'draft'):
     else:
         routes[name] = url('edit_note', note)
     routes['delete_' + name] = url('delete_note', note)
+for name in ('Red', 'Green', 'Blue'):
+    routes[name] = url('delete_label', write('create_label', name=name))
 label = write('create_label', name='Group\r\nA\rB\nC')
 routes['label'] = url('rename_label', label)
 routes['delete_label'] = url('delete_label', label)
@@ -181,6 +185,46 @@ def round_trip(page, base, routes, probe, failures):
     assert probe() == rows
 
 
+def label_conflicts(context, page, base, routes, failures):
+    other = context.new_page()
+    reason = '"Keep <this> & that"'
+    for removed, selected in [('Red', ['Blue']), ('Green', []), ('Blue', [])]:
+        page.goto(base + routes['choose'])
+        for name in [removed, *selected]:
+            page.get_by_label(name).check()
+        page.locator('#id_reason').fill(reason)
+        other.goto(base + routes[removed])
+        other.get_by_role('button', name='Confirm deletion').click()
+        page.bring_to_front()
+        with page.expect_response(lambda r: r.request.method == 'POST') as result:
+            page.get_by_role('button', name='Save changes').click()
+        assert result.value.status == 409
+        expect(page.get_by_role('alert')).to_be_visible()
+        field = page.locator('#id_reason')
+        if not field.count() or field.input_value() != reason:
+            failures.append((removed, 'lost reason'))
+        else:
+            expect(field).not_to_be_editable()
+            # Detect real implicit submission without committing the reduced set.
+            page.evaluate("""document.addEventListener('submit', event => {
+                event.preventDefault()
+                window.sent = true
+            })""")
+            field.press('Enter')
+            if page.evaluate('Boolean(window.sent)'):
+                failures.append((removed, 'implicit submission'))
+        assert removed not in page.locator('main').inner_text()
+        expect(page.locator('main input[type=checkbox]:enabled')).to_have_count(0)
+        assert page.locator('main input:checked').count() == len(selected)
+        for name in selected:
+            expect(page.get_by_label(name)).to_be_checked()
+    with page.expect_popup() as popup:
+        page.get_by_role('link', name='Reload in a new tab').click()
+    expect(popup.value.get_by_text('There are no labels to choose from.')).to_be_visible()
+    popup.value.close()
+    other.close()
+
+
 def exercise(directory, browser):
     cmd, password = prepare(directory)
 
@@ -195,6 +239,7 @@ def exercise(directory, browser):
         page = context.new_page()
         login(page, base, password)
         round_trip(page, base, routes, lambda: shell(AUDIT), failures)
+        label_conflicts(context, page, base, routes, failures)
         owner = browser.new_page()
         owner.goto(base + '/login/')
         owner.get_by_label('Username').fill('bob')

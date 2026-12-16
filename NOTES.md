@@ -48,7 +48,11 @@ Retry a lost response with the original form unchanged. Current rights,
 including masks, apply to the saved result even after expiry. Successful
 POSTs redirect to the live document or list. Validation errors keep the
 submitted fields. On conflict, leave the draft open, reload in a new tab
-and compare before submitting a fresh form. An edit to a section advances
+and compare before submitting a fresh form. A rejected Choose labels
+submission keeps the reason and marks the selected labels that are still
+available, even if none remain. This draft is read-only. Use the new tab
+to choose the complete set again so a missing option cannot silently
+unlink other labels. An edit to a section advances
 the parent version. A label rename only advances the label. No background
 draft storage or automatic merging. Losing access or the target ends the
 editor. PostgreSQL is required for the lock ordering tests.
