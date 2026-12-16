@@ -16,7 +16,7 @@ from work_history.models import Operation
 from work_history.operations import OperationError
 
 from apps.notes.models import Label, Note, NoteSection
-from apps.notes.services import apply
+from apps.notes.services import COMMANDS, apply
 
 from .fixtures import HistoryFixture
 
@@ -257,6 +257,43 @@ class QueryTests(HistoryFixture, APITestCase):
         self.assertEqual({q['sql'].split()[0].upper() for q in queries}, {'SELECT'})
         self.assertEqual(self.counts(), counts)
         self.assert_clock(2, [(2, 'open')])
+
+    def test_delegated_receipts_do_not_reveal_key_existence_after_access_loss(self):
+        credential, token = issue_credential(self.bot, sponsor=self.owner, project=self.project)
+        actor = authenticate_bearer(token)
+        client = self.client_for(token)
+        session, _ = open_session(actor, self.pid, 'delegated', **(self.payload | dict(based_on_rev=2)))
+
+        def pair(action, statuses):
+            hit, miss = [self.lookup(action, key, client, session.pk) for key in ('known', 'unknown')]
+            self.assertEqual((hit.status_code, miss.status_code), statuses)
+            if statuses == (403, 403):
+                self.assertEqual(hit.content, miss.content)
+                self.assertNotIn(b'operation_id', hit.content)
+            return hit.json()
+
+        actions = set()
+        for method, url, action, targets, data in self.cases():
+            with self.subTest(method=method, action=action, data=data), transaction.atomic():
+                actions.add(action)
+                response = getattr(client, method)(url, data, format='json', **self.headers('known', session.pk))
+                self.assertIn(response.status_code, (200, 201, 204))
+                original = pair(action, (200, 404))
+                self.assertEqual(original['operation_id'], int(response['Operation-Id']))
+                counts = self.counts()
+                for participant in (self.bot, self.owner):
+                    with self.settings(NOTES_HISTORY_MASKED_PRINCIPALS={participant.pk}):
+                        pair(action, (403, 403))
+                    with transaction.atomic():
+                        self.team.members.remove(participant)
+                        pair(action, (403, 403))
+                        transaction.set_rollback(True)
+                self.assertEqual(pair(action, (200, 404)), original)
+                type(credential).objects.filter(pk=credential.pk).update(revoked_at=timezone.now())
+                pair(action, (403, 403))
+                self.assertEqual(self.counts(), counts)
+                transaction.set_rollback(True)
+        self.assertEqual(actions, set(COMMANDS))
 
     def test_masked_receipt_and_mutation_replay_do_not_reveal_prior_content(self):
         data = {'title': 'Old value'}

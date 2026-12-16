@@ -41,6 +41,10 @@ def journey(browser, base, password, seed_notes):
         tab.get_by_role('button', name='Create workspace').click()
         expect(tab.get_by_role('heading', name=name)).to_be_visible()
         shared.append(tab.url)
+        # Creating a workspace invalidates the other tab's menu. Its reload
+        # signals a visibility check that can otherwise interrupt the next click.
+        expect(personal.locator('.menu a').filter(has_text=name)).to_have_count(1)
+        expect(personal.locator('main')).to_be_visible()
     north = owner.new_page()
     north.goto(shared[0])
     north.get_by_role('link', name='View projects').click()
@@ -171,10 +175,14 @@ def journey(browser, base, password, seed_notes):
     guest.close()
 
 
-def prepare(directory):
+def copy_host(directory):
     for name in ('apps', 'config', 'templates', 'static'):
         shutil.copytree(ROOT / name, directory / name, ignore=shutil.ignore_patterns('__pycache__'))
     shutil.copy(ROOT / 'manage.py', directory)
+
+
+def prepare(directory):
+    copy_host(directory)
     password = secrets.token_urlsafe()
     cmd = [os.environ.get('HOST_PYTHON', sys.executable), 'manage.py']
     for args in (['migrate', '--noinput', '-v0'], *[
