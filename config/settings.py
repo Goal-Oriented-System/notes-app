@@ -21,6 +21,7 @@ ROOT_URLCONF = 'config.urls'
 WSGI_APPLICATION = 'config.wsgi.application'
 ASGI_APPLICATION = 'config.asgi.application'
 INSTALLED_APPS = [
+    'apps.desk',
     'django.contrib.auth',
     'django.contrib.contenttypes',
     'django.contrib.sessions',
@@ -59,3 +60,5 @@ DATABASES = {'default': {
     'ENGINE': 'django.db.backends.sqlite3',
     'NAME': DATA_DIR / 'beedesk.sqlite3',
 }}
+LOGIN_URL = 'login'
+LOGIN_REDIRECT_URL = 'home'
