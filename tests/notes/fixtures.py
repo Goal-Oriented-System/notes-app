@@ -16,6 +16,7 @@ from work_history.models import Change, Operation
 def grant_creation(owner):
     org = Organization.objects.create(name='Example')
     team = Team.objects.create(organization=org, name='Creators')
+    org.membership_set.create(user=owner)
     team.members.add(owner)
     permission = Permission.objects.get(
         content_type__app_label='api', content_type__model='organization', codename='create_project',
@@ -45,6 +46,7 @@ class NotesFixture:
         self.project = create_project(owner=self.owner, slug='one', title='One')
         self.pid = self.project.pk
         self.team = self.project.teamgrant_set.first().team
+        self.project.organization.membership_set.create(user=self.bot)
         self.team.members.add(self.bot)
         write_node(self.owner, self.project, 'goal', value='Original goal')
         self.key, self.token = issue_credential(self.bot)

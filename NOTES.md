@@ -21,7 +21,7 @@ python manage.py test tests.notes.test_briefings.HandoffTests -v2
 
 For a provisioned test project all paths below start at
 `/api/v1/projects/{project_id}/`. Use an individual bearer on every request.
-A browser login or a shared token cannot read records. Both HTML details
+A browser login or a shared token cannot authorize these API paths. Both API details
 are read-only and require the same bearer as the API. No credential goes
 in a link.
 
