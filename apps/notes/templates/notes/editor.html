@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block content %}
+<a class="back" href="{{ back }}">← Back</a>
+<h1>{% if correction %}Make a correction{% else %}{{ title }}{% endif %}</h1>
+{% if form %}
+{% if message %}<div role="alert">{{ message }}
+{% if conflict %}<p>Keep this tab open to copy your draft. <a href="{{ request.get_full_path }}" target="_blank" rel="noopener">Reload in a new tab</a> to compare and reconcile.</p>{% endif %}
+</div>{% endif %}
+{% if deleting %}<p>Confirm deletion of <strong>{% if action == 'delete_section' %}this section from {{ initial.title }}{% else %}{% firstof initial.title initial.name %}{% endif %}</strong>.</p>
+{% if action == 'delete_section' %}<blockquote>{{ initial.body }}</blockquote>{% endif %}{% endif %}
+{% if action == 'membership' and not labels %}
+<p>There are no labels to choose from.</p>
+<a href="{% url 'documents:create_label' current.key routine.pk %}">Create a label</a>
+{% else %}
+<form method="post" class="paper editor">
+{% csrf_token %}
+{% for name, value in fields.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+{% if fields.version %}<small>Based on version {{ fields.version }}</small>{% endif %}
+{{ form.as_div }}
+<div class="line">
+{% if not conflict %}
+<button {% if deleting %}class="destructive"{% endif %}>{% if deleting %}Confirm deletion{% elif action == 'create_note' %}Create note{% elif action == 'create_label' %}Create label{% else %}Save changes{% endif %}</button>
+{% endif %}
+<a href="{{ back }}">Cancel</a></div>
+</form>
+{% endif %}
+{% endif %}
+{% endblock %}

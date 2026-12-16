@@ -31,7 +31,7 @@ INSTALLED_APPS = [
     'work_history',
     'apps.notes',
 ]
-WORK_HISTORY_ADAPTER = 'apps.notes.history'
+WORK_HISTORY_ADAPTERS = ('apps.notes.history',)
 NOTES_HISTORY_MASKED_PRINCIPALS = frozenset()
 AUTHENTICATION_BACKENDS = ['api.access.ProjectBackend']
 MIDDLEWARE = [

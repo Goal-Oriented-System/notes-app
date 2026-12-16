@@ -35,13 +35,8 @@
 {% elif section == 'projects' %}
 <h1>GoOSe projects</h1>
 {% for project in projects %}<div class="row"><strong>{{ project.title }}</strong><small>Revision {{ project.head_rev }}</small></div>{% endfor %}
-{% elif note %}
-<a href="{% url 'desk-notes' current.key %}">← Notes</a><h1>{{ note.title }}</h1>
-<article>{{ note.body|linebreaks }}{% for part in note.sections %}{{ part.body|linebreaks }}{% endfor %}</article>
 {% else %}
-<h1>Notes</h1>
-{% for item in notes %}<a class="row" href="{% url 'desk-note' current.key routine.pk item.id %}">{{ item.title }} <small>v{{ item.version }} →</small></a>
-{% empty %}<p>No notes in this workspace yet.</p>{% endfor %}
+{% include "notes/documents.html" %}
 {% endif %}
 {% endif %}
 {% endblock %}
