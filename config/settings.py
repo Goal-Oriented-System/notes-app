@@ -27,8 +27,11 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'rest_framework',
     'api.apps.ApiConfig',
+    'work_history',
     'apps.notes',
 ]
+WORK_HISTORY_ADAPTER = 'apps.notes.history'
+NOTES_HISTORY_MASKED_PRINCIPALS = frozenset()
 AUTHENTICATION_BACKENDS = ['api.access.ProjectBackend']
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
