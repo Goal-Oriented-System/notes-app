@@ -46,8 +46,16 @@ installation follow [the pinned build instructions](https://github.com/Goal-Orie
 with the SHA and digest above, then install the checked wheel directly
 in place of the requirements step. CI builds that artifact separately,
 verifies the digest on both sides of the transfer and passes only the
-wheel to the host runner. The checkout credential must have upstream
-contents read access. No upstream credential belongs in the host job.
+wheel to the host runner. The built-in Actions token cannot read another private repository.
+An administrator must set the example's Actions secret
+`GOOSE_API_READ_TOKEN` to a fine-grained, read-only Contents token scoped
+only to goose-api. Only the dependency job's checkout uses it. That job
+runs no consumer code, disables credential persistence and exports only
+the checked wheel for one day. The host job has no upstream credential.
+
+This workflow assumes trusted maintainers control same-repository branches
+and workflow edits. Fork PRs cannot run the private job. Do not run
+unreviewed changes to workflow definitions with repository secrets.
 
 On every pin update verify the old SHA is an ancestor of the new SHA
 and the new SHA is on the upstream integration branch. Use
