@@ -66,11 +66,27 @@ def worker(origin, project, name, run):
             return json.load(res)
 
     try:
-        return run(request, prefix)
+        result = run(request, prefix)
     finally:
         credential.revoked_at = timezone.now()
         credential.save(update_fields=['revoked_at'])
         request(prefix + 'sessions/guide', status=403)
+    if run is revise:
+        check_receipts(request, prefix, result[0], revoked=True)
+    return result
+
+
+def check_receipts(request, base, sid, *, revoked=False):
+    path = base + 'receipts/edit_section'
+    results = []
+    for key, expected in (('june', 200), ('never-used', 404)):
+        headers = {'Idempotency-Key': key, 'X-Work-Session': str(sid)}
+        results.append(request(path, headers=headers, status=403 if revoked else expected))
+    if revoked:
+        assert results[0] == results[1]
+    else:
+        assert results[0]['session_id'] == sid
+        assert results[0]['result']['sections'][0]['body'] == 'June <draft>'
 
 
 def revise(request, base):
@@ -96,6 +112,7 @@ def revise(request, base):
     call_command('expire_sessions')
     call_command('expire_sessions')
     request(path, command, headers=headers, method='PATCH', status=409)
+    check_receipts(request, base, session['id'])
     return session['id'], session['principal_id']
 
 

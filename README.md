@@ -6,7 +6,8 @@ Use **Notes → New note** in your personal workspace or an authorized shared
 project. Edit the document or individual sections, manage labels and
 confirm deletions. Use **History** beside the version to inspect changes.
 From **GoOSe**, open a project and follow a session to the same document.
-See the [unseeded inspection walkthrough](INSPECTION.md) for worker setup,
+Start with the [product walkthrough](WALKTHROUGH.md) for a fresh desk or the optional delivery demo.
+See the [inspection reference](INSPECTION.md) for worker setup,
 access checks and the cross-repository test map.
 
 ## Local setup
@@ -89,15 +90,15 @@ checkout. Migrate and create new accounts. Keep old snapshots offline.
 ## Dependency and rollback
 
 This host consumes the upstream package. GoOSe never fetches the host.
-B09 pin on the verified DEV_REFOCUS merge of Goal-Oriented-System/goose-api:
+B12 pin on the verified DEV_REFOCUS merge of Goal-Oriented-System/goose-api:
 
-- Git SHA `f447bf1cc8c86c2fce074d448f32efcd4a1fba3d`
+- Git SHA `dbe33ac42287c29dee5986fae1d50216f708698a`
 - Wheel `goose_api-0.1.0.dev0-py3-none-any.whl`
 - SHA-256 `3de8967b5b224d63f7ab7706059f1a6a7cf64fc1819e4a95e084f15db37aa7d1`
 
 Pip builds from the immutable Git requirement. The fixed timestamp avoids
 a different ZIP header when reproducing the wheel. For a byte-verified
-installation follow [the pinned build instructions](https://github.com/Goal-Oriented-System/goose-api/blob/f447bf1cc8c86c2fce074d448f32efcd4a1fba3d/INSTALL.md#reproduce-a-pinned-wheel)
+installation follow [the pinned build instructions](https://github.com/Goal-Oriented-System/goose-api/blob/dbe33ac42287c29dee5986fae1d50216f708698a/INSTALL.md#reproduce-a-pinned-wheel)
 with the SHA and digest above, then install the checked wheel directly
 in place of the requirements step. CI builds that artifact separately,
 verifies the digest on both sides of the transfer and passes only the
@@ -120,8 +121,8 @@ upstream fetch. Update the single requirements pin, CI and this record
 together. Keep the previous host revision with its wheel and a matching
 local database snapshot. Restore only a compatible pair, preserving
 revocations. The previous host pin was
-`e1923004e9d1e5ccd13261512088942db3d2f1eb`, SHA-256
-`31653146d0a917dd56ef8457e76b0ccfc7c8e7f09d7743099bf18fb2ce78e569`.
+`f447bf1cc8c86c2fce074d448f32efcd4a1fba3d`, SHA-256
+`3de8967b5b224d63f7ab7706059f1a6a7cf64fc1819e4a95e084f15db37aa7d1`.
 
 ## Checks
 
@@ -148,6 +149,7 @@ a competing bot revision and persistence across restarts. Run
 `python tests/editor_browser.py` for cross-tab draft retention and native
 form submission of worker-authored text. Run
 `python tests/inspection_browser.py` for an unseeded worker interruption,
-handoff, stale save, inspection and correction. Each uses
+handoff, stale save, inspection and correction. Run `python tests/seed_browser.py`
+for the separate optional seed, edits, restart and auditor removal. Each uses
 an isolated copy and a loopback server. Set HOST_PYTHON to the host virtual
 environment's Python if the browser driver runs in a separate environment.

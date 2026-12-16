@@ -2,8 +2,8 @@
 
 Start with the [local setup](README.md#local-setup) on an empty synthetic
 installation. Use a single Django login for both apps. The host uses the
-[verified B09 wheel](README.md#dependency-and-rollback) at
-`f447bf1cc8c86c2fce074d448f32efcd4a1fba3d`. No pilot installation, shared
+[verified B12 wheel](README.md#dependency-and-rollback) at
+`dbe33ac42287c29dee5986fae1d50216f708698a`. No pilot installation, shared
 source directory, seed command or browser API client is needed.
 
 1. Open a note, then **History** beside its version. Each section and the
@@ -140,7 +140,7 @@ login events. See [tab limits](README.md#accounts-and-navigation).
 | Preview overflow and section deletion across pages | Shared preview, cursor and lookahead tests | Twelve-change deletion, scoped child cursor and revocation |
 | Real login and two-way navigation | Neutral `browser_tests/inspect_walk.py` | `tests/browser.py`, `document_browser.py`, `editor_browser.py` and `inspection_browser.py` with disposable operator helpers |
 
-B12 can verify its standalone removal without fetching this host. Repeat
-the downstream checks on a fresh B13 pin after B12 merges. No schema or
+The [product walkthrough](WALKTHROUGH.md) includes direct access checks,
+a temporary historical mask and a separate optional seed. No schema or
 data conversion here. Roll back by restoring the previous host checkout
 and its matching wheel. Preserve the evidence database.

@@ -3,7 +3,7 @@ on: [push, pull_request]
 permissions:
   contents: read
 env:
-  GOOSE_SHA: f447bf1cc8c86c2fce074d448f32efcd4a1fba3d
+  GOOSE_SHA: dbe33ac42287c29dee5986fae1d50216f708698a
   WHEEL_SHA256: 3de8967b5b224d63f7ab7706059f1a6a7cf64fc1819e4a95e084f15db37aa7d1
 
 jobs:
