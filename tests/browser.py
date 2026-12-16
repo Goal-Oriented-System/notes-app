@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
@@ -170,7 +171,7 @@ def journey(browser, base, password, seed_notes):
     guest.close()
 
 
-def exercise(directory):
+def prepare(directory):
     for name in ('apps', 'config', 'templates', 'static'):
         shutil.copytree(ROOT / name, directory / name, ignore=shutil.ignore_patterns('__pycache__'))
     shutil.copy(ROOT / 'manage.py', directory)
@@ -182,6 +183,11 @@ def exercise(directory):
     ]):
         subprocess.run(cmd + args, cwd=directory, check=True,
                        env=dict(os.environ, DJANGO_SUPERUSER_PASSWORD=password))
+    return cmd, password
+
+
+@contextmanager
+def runserver(directory, cmd):
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         address = f'127.0.0.1:{sock.getsockname()[1]}'
@@ -194,6 +200,17 @@ def exercise(directory):
                     break
             except URLError:
                 time.sleep(.2)
+        else:
+            raise RuntimeError('Django never became ready')
+        yield base
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+
+
+def exercise(directory):
+    cmd, password = prepare(directory)
+    with runserver(directory, cmd) as base:
         with sync_playwright() as p:
             browser = p.chromium.launch(executable_path=shutil.which('chromium'))
             def seed_notes():
@@ -202,9 +219,6 @@ def exercise(directory):
                                cwd=directory, check=True)
             journey(browser, base, password, seed_notes)
             browser.close()
-    finally:
-        server.terminate()
-        server.wait(timeout=10)
 
 
 if __name__ == '__main__':
