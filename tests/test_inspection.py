@@ -295,3 +295,17 @@ class InspectionTests(HistoryFixture, APITestCase):
                   in {'INSERT', 'UPDATE', 'DELETE', 'REPLACE'}]
         self.assertEqual(writes, [])
         self.assert_clock(2, [(2, 'open')])
+
+    def test_every_embedded_screen_allows_same_origin_logout(self):
+        # With no-referrer, Chromium sends Origin: null for the account POST.
+        # Assert the response policy for full and fragment bookmarks alike.
+        paths = [reverse('audit:projects', args=self.scope[:1]), self.route('audit:project'),
+                 self.route('audit:goal') + '?goal=goal', self.session_url, self.timeline, *self.edit()]
+        for path in paths:
+            for params in ({}, {'fragment': 0}, {'fragment': 1}):
+                with self.subTest(path=path, params=params):
+                    joiner = '&' if '?' in path else '?'
+                    suffix = joiner + 'fragment=' + str(params['fragment']) if params else ''
+                    response = self.web.get(path + suffix)
+                    self.assertContains(response, 'action="/logout/"')
+                    self.assertEqual(response['Referrer-Policy'], 'same-origin')

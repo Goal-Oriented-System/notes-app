@@ -294,7 +294,8 @@ def inspection_page(inspector):
 
 
 def protected(response):
-    response['Referrer-Policy'] = 'no-referrer'
+    # Keep the native logout POST origin without forwarding history URLs off-site.
+    response['Referrer-Policy'] = 'same-origin'
     response['X-Frame-Options'] = 'DENY'
     response['Content-Security-Policy'] = (
         "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; "

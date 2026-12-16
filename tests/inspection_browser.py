@@ -60,7 +60,7 @@ def author(page, guest, base, password):
     return record
 
 
-def inspect(page, guest, base, record, operator):
+def inspect(page, guest, base, record, operator, password):
     link(page, '← Notes')
     page.get_by_label('Search notes').fill('May')
     button(page, 'Search')
@@ -92,6 +92,7 @@ def inspect(page, guest, base, record, operator):
     link(page, op)
     operation = page.url
     page.get_by_role('link', name='Change #').click()
+    change = page.url
     expect(page.locator('details[open]')).to_contain_text('June <draft>')
     link(page, 'Earlier version')
     saved = page.url
@@ -99,13 +100,18 @@ def inspect(page, guest, base, record, operator):
     expect(page.get_by_text('June <draft>')).to_be_visible()
     link(page, '← ' + op)
     link(page, sid + ' · Instruction')
+    session = page.url
     for text in ('Interrupted', 'Outcome unknown', 'Routine work', 'Updated plan',
                  'Which year?', 'Check the published dates.'):
         expect(page.locator('main')).to_contain_text(text)
     link(page.get_by_role('navigation', name='History'), 'Goal · routine')
     expect(page.get_by_role('heading', name='Goal · routine')).to_be_visible()
+    goal = page.url
     link(page, 'GoOSe')
     page.locator('main').get_by_role('link', name='Workspace').click()
+    project = page.url
+    projects = base + page.get_by_role('navigation', name='History').get_by_role(
+        'link', name='Projects', exact=True).get_attribute('href')
     link(page, 'routine')
     link(page, sid)
     link(page, op)
@@ -125,12 +131,18 @@ def inspect(page, guest, base, record, operator):
     other = guest.context.new_page()
     other.goto(saved)
     for tab in (guest, other):
+        expect(tab.locator('main')).to_be_visible()
         expect(tab.locator('main')).to_contain_text('June <draft>')
-        tab.evaluate("window.dispatchEvent(new Event('freeze'))")
+        tab.evaluate("document.dispatchEvent(new Event('freeze'))")
+        expect(tab.locator('body')).to_be_hidden()
     operator('revoke')
     for tab in (guest, other):
-        tab.evaluate("window.dispatchEvent(new Event('resume'))")
+        expect(tab.locator('body')).to_be_hidden()
+        tab.evaluate("document.dispatchEvent(new Event('resume'))")
+        tab.bring_to_front()
         expect(tab.locator('body')).not_to_contain_text('June <draft>')
+    expect(guest.get_by_role('heading', name='Workspaces', exact=True)).to_be_visible()
+    expect(other.get_by_text('Page unavailable.')).to_be_visible()
     for path in (history, operation, saved):
         assert guest.goto(path).status in (403, 404)
     page.bring_to_front()
@@ -141,10 +153,17 @@ def inspect(page, guest, base, record, operator):
     expect(page.get_by_text('Current record unavailable', exact=False)).to_be_visible()
     page.goto(saved)
     expect(page.get_by_text('May')).to_be_visible()
-    page.locator('.account summary').click()
-    button(page, 'Sign out')
-    page.goto(saved)
-    expect(page.get_by_role('heading', name='Sign in')).to_be_visible()
+    # A successful GET alone misses a null Origin on the native logout POST.
+    for path in (saved, projects, project, goal, session, history, operation, change):
+        if path != saved:
+            login(page, base, password)
+            assert page.goto(path).status == 200
+        page.locator('.account summary').click()
+        with page.expect_response(lambda r: r.request.method == 'POST') as result:
+            button(page, 'Sign out')
+        assert result.value.status == 302 and result.value.request.headers.get('origin') == base
+        page.goto(path)
+        expect(page.get_by_role('heading', name='Sign in')).to_be_visible()
     return urlsplit(operation).path, urlsplit(saved).path
 
 
@@ -164,7 +183,7 @@ def exercise(directory, browser):
         page, guest = member.new_page(), reader.new_page()
         page.goto(base + record)
         expect(page.get_by_text('May')).to_be_visible()
-        operation, saved = inspect(page, guest, base, record, operator)
+        operation, saved = inspect(page, guest, base, record, operator, password)
         owner_id = operator('owner')
     # Restart only the temporary copy with a historical mask for the owner.
     with (directory / 'config/settings.py').open('a') as settings:
