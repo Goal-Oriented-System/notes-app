@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>{% block title %}{{ current.name|default:"Workspaces" }}{% endblock %} · BeeDesk</title>
+  <title>{% block title %}Workspaces{% endblock %} · BeeDesk</title>
   <link rel="stylesheet" href="{% static 'host.css' %}">
 </head>
 <body {% if sign_out %}hidden data-check="{{ login_check.url }}" data-binding="{{ login_check.binding }}" data-stamp="{{ login_check.stamp }}" data-login="{% url 'login' %}"{% endif %}>

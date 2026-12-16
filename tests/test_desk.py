@@ -64,6 +64,22 @@ class DeskTests(TestCase):
             self.assertEqual(org.workspacedefault.project.head_rev, 1)
         self.assertFalse(WorkSession.objects.exists())
 
+    def test_neutral_tab_titles_on_all_workspace_pages(self):
+        self.assertContains(Client().get('/login/'), '<title>Sign in · BeeDesk</title>')
+        personal = workspaces(self.a).get()
+        shared = self.shared().context['current']
+        self.assertContains(self.client.get('/'), '<title>Workspaces · BeeDesk</title>')
+        for space in (personal, shared):
+            note = make_note(space)
+            for route in ('workspace', 'desk-projects', 'desk-notes', 'desk-note'):
+                args = [space.key]
+                if route == 'desk-note':
+                    args.extend([space.workspacedefault.project_id, note])
+                with self.subTest(space=space.name, route=route):
+                    response = self.client.get(reverse(route, args=args))
+                    self.assertContains(response, space.name)
+                    self.assertContains(response, '<title>Workspaces · BeeDesk</title>', count=1)
+
     def test_isolation_mismatches_and_navigation(self):
         one, two = [self.shared().context['current'] for _ in range(2)]
         project = one.workspacedefault.project
