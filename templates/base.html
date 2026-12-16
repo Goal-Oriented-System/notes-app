@@ -6,7 +6,7 @@
   <title>{% block title %}{{ current.name|default:"Workspaces" }}{% endblock %} · BeeDesk</title>
   <link rel="stylesheet" href="{% static 'host.css' %}">
 </head>
-<body>
+<body {% if sign_out %}hidden data-check="{{ login_check.url }}" data-binding="{{ login_check.binding }}" data-login="{% url 'login' %}"{% endif %}>
 <header><nav aria-label="Main">
 <a href="{% url 'home' %}" class="brand"><svg aria-hidden="true" width="30" height="32" viewBox="0 0 30 32"><path fill="#ffc94e" d="M15 0 29 8v16l-14 8L1 24V8Z"/><path stroke="#172f34" stroke-width="3" d="M7 12h16M7 18h16M11 24h8"/></svg>BeeDesk</a>
 {% if sign_out %}
@@ -23,8 +23,5 @@
 {% endif %}
 </nav></header>
 <main>{% block content %}{% endblock %}</main>
-{% if sign_out %}<script>
-window.addEventListener("pagehide", () => { document.body.hidden = true })
-window.addEventListener("pageshow", e => { if (e.persisted) location.reload() })
-</script>{% endif %}
+<script src="{% static 'login-state.js' %}"></script>
 </body></html>

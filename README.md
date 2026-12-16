@@ -58,7 +58,11 @@ All setup commands are CSRF-protected POSTs bound to login, user and route.
 The host locks the current database login and account and uses trusted Django
 setup services. Read actors and project forms never administer organizations.
 GET navigation and login do not start work sessions. Responses are uncached.
-Sign out from the account menu. Other tabs must sign in on their next request.
+Sign out from the account menu. Protected tabs hide on suspension and recheck
+the login before redisplay. A storage signal carries only a random nonce.
+Visible tabs compare it locally each second to catch missed notifications.
+JavaScript is required for private pages. A same-origin HEAD check returns
+only a status. Django continues to render all private content.
 To reset, stop the server and move .local to a private backup outside the
 checkout. Migrate and create new accounts. Keep old snapshots offline.
 
