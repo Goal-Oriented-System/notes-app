@@ -19,6 +19,7 @@ class HandoffTests(HistoryFixture, APITestCase):
         super().setUp()
         self.other = get_user_model().objects.create_user('worker-b')
         BotIdentity.objects.create(user=self.other, provider='example')
+        self.project.organization.membership_set.create(user=self.other)
         self.team.members.add(self.other)
         self.worker = self.client_for(issue_credential(self.other)[1])
         self.refresh = self.base + f'sessions/{self.sid}/briefing'

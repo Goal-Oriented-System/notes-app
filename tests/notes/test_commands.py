@@ -93,7 +93,11 @@ class NotesTests(NotesFixture, APITestCase):
                 self.assertContains(page, value)
             self.assertNotContains(page, '<script>')
             self.assertContains(page, f'href="{label}/detail"')
-            self.assertContains(client.get(label + '/detail'), '&lt;Blue&gt;')
+            label_page = client.get(label + '/detail')
+            self.assertContains(label_page, '&lt;Blue&gt;')
+            for resource, detail in (('note', page), ('label', label_page)):
+                with self.subTest(resource=resource, session=sid):
+                    self.assertContains(detail, '<title>Notes · BeeDesk</title>', count=1)
             for version, method in enumerate(('put', 'patch'), 2):
                 updated = getattr(client, method)(child, {'version': version, 'body': method}, **headers)
                 self.assertEqual(updated.data['version'], version + 1)
@@ -205,6 +209,7 @@ class NotesTests(NotesFixture, APITestCase):
 
     def test_revoked_readonly_shared_and_inactive_sessions(self):
         headers = dict(HTTP_X_WORK_SESSION=str(self.sid), format='json')
+        self.project.organization.membership_set.create(user=get_api_user())
         self.team.members.add(get_api_user())
         shared = APIClient()
         shared.credentials(HTTP_X_GOS_TOKEN='legacy')

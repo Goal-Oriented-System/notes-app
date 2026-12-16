@@ -1,0 +1,27 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{% block title %}Workspaces{% endblock %} · BeeDesk</title>
+  <link rel="stylesheet" href="{% static 'host.css' %}">
+</head>
+<body {% if sign_out %}hidden data-check="{{ login_check.url }}" data-binding="{{ login_check.binding }}" data-stamp="{{ login_check.stamp }}" data-login="{% url 'login' %}"{% endif %}>
+<header><nav aria-label="Main">
+<a href="{% url 'home' %}" class="brand"><svg aria-hidden="true" width="30" height="32" viewBox="0 0 30 32"><path fill="#ffc94e" d="M15 0 29 8v16l-14 8L1 24V8Z"/><path stroke="#172f34" stroke-width="3" d="M7 12h16M7 18h16M11 24h8"/></svg>BeeDesk</a>
+{% if sign_out %}
+<details><summary>{{ current.name|default:"Workspaces" }}</summary><div class="menu">
+{% for space in spaces %}<a href="{% url 'workspace' space.key %}">{{ space.name }} <small>{{ space.key|slice:"-6:" }}</small></a>{% endfor %}
+<a href="{% url 'home' %}">All workspaces</a></div></details>
+{% if current %}
+{% if routine %}<a href="{% url 'desk-notes' current.key %}" {% if section == 'notes' %}aria-current="page"{% endif %}>Notes</a>{% endif %}
+{% if projects %}<a href="{% url 'desk-projects' current.key %}" {% if section == 'projects' %}aria-current="page"{% endif %}>GoOSe</a>{% endif %}
+{% endif %}
+<details class="account"><summary>{{ user.username }}</summary><div class="menu">
+<form action="{{ sign_out.url }}" method="post">{% include 'binding.html' with action=sign_out %}<button>Sign out</button></form>
+</div></details>
+{% endif %}
+</nav></header>
+<main>{% block content %}{% endblock %}</main>
+<script src="{% static 'login-state.js' %}"></script>
+</body></html>
