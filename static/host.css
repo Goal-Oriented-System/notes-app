@@ -1,0 +1,9 @@
+body { margin: 0; background: #f8f9f4; color: #173d38; font: 1.05rem/1.6 system-ui, sans-serif; }
+header { display: flex; justify-content: space-between; align-items: center; padding: 1rem 6%; background: #133333; color: white; }
+header strong { font-size: 1.3rem; letter-spacing: -.04em; }
+header span { font-size: .8rem; color: #bde5d5; }
+main { margin: 12vh auto; padding: 0 6%; max-width: 38rem; }
+h1 { margin: 1.2rem 0; font: 500 clamp(2.6rem, 6vw, 4.5rem)/1.07 Georgia, serif; letter-spacing: -.045em; }
+p { color: #455f59; max-width: 33rem; }
+.path { border-top: 1px solid #c5d6cf; padding-top: 1.25rem; margin-top: 2rem; font-size: .875rem; }
+code { color: #175e51; }
