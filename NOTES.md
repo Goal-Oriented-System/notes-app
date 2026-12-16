@@ -46,6 +46,9 @@ Repeating that exact command with the same key returns its saved result.
 A fresh key with version 1 now fails with HTTP 409. Use `receipts/edit_note`
 to recover a lost PATCH response. Receipt retrieval does not reopen a session.
 
+Title, label name, body and reason must be UTF-8 encodable without NUL.
+Malformed text returns a field-specific HTTP 400 before reserving a key.
+
 Each edit supplies the version used by the writer. Note owns section
 and membership changes. Reparenting is rejected. Label has its own version
 and cannot be deleted while attached. A command commits its operation,
@@ -87,7 +90,7 @@ host navigation. They cover read-only navigation, access loss, masking,
 sponsorship, interrupted sessions, deletion, escaping and missing reasons.
 
 Use the [host checks](README.md#checks) on both databases. Standard discovery
-includes five host tests and 57 Notes tests. SQLite skips ten locking cases.
+includes five host tests and 58 Notes tests. SQLite skips ten locking cases.
 PostgreSQL exercises all of them, including revocation during a lock wait.
 Run the separate selective-page benchmark with the disposable PostgreSQL
 settings from the host checks.

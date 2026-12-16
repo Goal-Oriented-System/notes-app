@@ -51,6 +51,17 @@ def _uuid(value):
     raise NoteError('invalid_id')
 
 
+def _validate_text(field, value, limit=None):
+    if (not isinstance(value, str) or '\x00' in value or (limit and len(value) > limit)
+            or (field in ('title', 'name') and not value.strip())):
+        raise NoteError('invalid_' + field)
+    # JSON escapes can decode to isolated surrogates that SQL text cannot store.
+    try:
+        value.encode('utf-8')
+    except UnicodeEncodeError:
+        raise NoteError('invalid_' + field) from None
+
+
 def _validate(action, data, targets):
     if not isinstance(action, str) or action not in COMMANDS or not isinstance(data, dict):
         raise NoteError('invalid_command')
@@ -68,10 +79,7 @@ def _validate(action, data, targets):
             raise NoteError('invalid_membership')
     for key, limit in (('title', 200), ('name', 120), ('body', None)):
         if key in data:
-            value = data[key]
-            if (not isinstance(value, str) or '\x00' in value
-                    or (limit and (not value.strip() or len(value) > limit))):
-                raise NoteError('invalid_' + key)
+            _validate_text(key, data[key], limit)
     return {name: _uuid(value) for name, value in targets.items()}
 
 
@@ -233,8 +241,7 @@ def apply(actor, project_id, session_id, action, data, *, key, **targets):
         raise NoteError('invalid_command')
     data = data.copy()
     reason = data.pop('reason', '')
-    if not isinstance(reason, str) or len(reason) > 500 or '\x00' in reason:
-        raise NoteError('invalid_reason')
+    _validate_text('reason', reason, 500)
     ids = _validate(action, data, targets)
     if 'label_ids' in data:
         data['label_ids'] = _label_ids(data['label_ids'])
