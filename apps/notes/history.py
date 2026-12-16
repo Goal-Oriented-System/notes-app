@@ -1,5 +1,6 @@
 """Project-wide Notes history rights, scoped identity and app-owned projections."""
 
+import json
 from uuid import UUID
 
 from django.conf import settings
@@ -7,7 +8,7 @@ from django.db.models import Q
 from django.urls import reverse
 
 from api.access import AccessDenied, require_access, require_history
-from api.models import WorkspaceDefault
+from apps.desk.navigation import default
 from work_history.history import operation_detail
 from work_history.inspection import Comparison, Destination
 from work_history.operations import OperationError
@@ -146,12 +147,22 @@ def details(project, page):
 
 
 def _text(value):
+    # Field labels alone are ambiguous when a title can contain a newline
+    # followed by the next label. Quote each value before shared excerpting.
     if value is None:
         return None
-    if 'name' in value:
-        version = f" · v{value['version']}" if 'version' in value else ''
-        return f"Saved label{version}: {value['name']}"
-    return '\n'.join(value.values())
+    return '\n'.join(f'{field.capitalize()} {json.dumps(item, ensure_ascii=False)}'
+                     for field, item in value.items())
+
+
+def _saved_side(snapshot):
+    if snapshot is None:
+        return None
+    # Line endings normalize in HTML. Keep an exact view of the same
+    # disclosed fields alongside the readable, whitespace-preserving view.
+    fields = _values(snapshot)
+    exact = '\n\n'.join(f'{model} · {pk}\n{_text(value)}' for (model, pk), value in fields.items())
+    return dict(snapshot, exact=exact)
 
 
 def inspect_changes(actor, project, operations):
@@ -159,7 +170,7 @@ def inspect_changes(actor, project, operations):
     routes = dict(key=project.organization.key, pid=project.pk)
     resources = {model: resource for resource, model in RESOURCES.items()}
     current = {}
-    if WorkspaceDefault.objects.filter(project=project, organization=project.organization).exists():
+    if default(project.organization, actor) == project:
         events = [row for op in operations for row in op.events]
         for model, pk in live_links(project, events):
             if model == NOTE:
@@ -190,4 +201,4 @@ def saved(actor, project, operation_id, change_id):
     revision = Revision.objects.get(pk=event['detail']['revision_id'], operation_id=operation_id,
                                     operation__project=project)
     return dict(operation_id=operation_id, change_id=change_id,
-                versions=[('Before', revision.before), ('After', revision.after)])
+                versions=[('Before', _saved_side(revision.before)), ('After', _saved_side(revision.after))])

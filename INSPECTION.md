@@ -23,8 +23,13 @@ source directory, seed command or browser API client is needed.
    ten per expanded page. Counts describe just the permitted page. A
    revoked cursor may become unavailable. Reopen the timeline from its start.
 
-The shared template abbreviates long values. Use the Notes comparison
-for the full snapshots. An empty side means no record at that point.
+The shared inspector shows named fields with JSON-quoted text so moving
+a line between the title and body remains visible. Long excerpts can still
+look alike. Follow **Earlier version** for full snapshots, including
+the type and UUID of each label membership. Names and versions can match
+across unrelated labels. The readable view keeps spacing and line breaks.
+Expand **Exact field values** for escaped tabs, line endings and quotes
+when browser text normalization could hide a difference. An empty side means no record at that point.
 A reason is the writer's statement. A blank reason displays as “No reason
 recorded.” The evidence remains unchanged. An expired session, a closed
 session and a committed edit each leave completion unknown.
@@ -97,6 +102,11 @@ Even fragment requests get the authenticated shell and the existing
 login/visibility check. Only the installed renderer supplies panel HTML.
 The adapter returns text and allowlisted Django destinations. A live
 link resolves through Notes services in the configured default project.
+The link and destination share the workspace access and live goal check.
+While the bound goal is missing, links to current records are unavailable.
+Restoring the goal restores links to surviving records. This restriction
+only affects workspace navigation. The bearer API keeps its project scope
+and authorized historical bookmarks remain inspectable.
 Historical identity uses project, typed UUID, operation and change.
 The saved page checks the exact operation and change before reading
 the Notes Revision and rechecks the disclosure after rendering.

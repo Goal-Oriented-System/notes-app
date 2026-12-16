@@ -12,6 +12,10 @@ from browser import prepare, runserver
 from document_browser import fits, login
 
 
+TITLE = 'Field log  <Plan>\nDay one'
+LABEL = 'Dates  <A>\nReview'
+
+
 def link(page, name):
     page.get_by_role('link', name=name, exact=True).click()
 
@@ -39,7 +43,7 @@ def author(page, guest, base, password):
     assert guest.goto(north + 'notes/').status == 404
     page.get_by_role('link', name='Open notes').click()
     link(page, '+ New note')
-    page.locator('#id_title').fill('Field log')
+    page.locator('#id_title').fill(TITLE)
     page.locator('#id_body').fill('Meeting')
     button(page, 'Create note')
     link(page, '+ Add section')
@@ -50,13 +54,13 @@ def author(page, guest, base, password):
     link(page, '← Notes')
     link(page, 'Labels')
     link(page, '+ New label')
-    page.get_by_label('Label name').fill('Dates')
+    page.get_by_label('Label name').fill(LABEL)
     button(page, 'Create label')
     page.goto(base + record)
     link(page, 'Choose labels')
     page.get_by_label('Dates').check()
     button(page)
-    expect(page.locator('.chip')).to_have_text('Dates')
+    expect(page.locator('.chip')).to_have_text(LABEL)
     return record
 
 
@@ -65,7 +69,7 @@ def inspect(page, guest, base, record, operator, password):
     page.get_by_label('Search notes').fill('May')
     button(page, 'Search')
     page.get_by_role('link', name='Field log').click()
-    expect(page.locator('.chip')).to_have_text('Dates')
+    expect(page.locator('.chip')).to_have_text(LABEL)
     link(page, 'Edit note')
     page.locator('#id_body').fill('Unsubmitted draft')
     worker = operator('start')
@@ -96,8 +100,14 @@ def inspect(page, guest, base, record, operator, password):
     expect(page.locator('details[open]')).to_contain_text('June <draft>')
     link(page, 'Earlier version')
     saved = page.url
-    expect(page.get_by_text('May')).to_be_visible()
-    expect(page.get_by_text('June <draft>')).to_be_visible()
+    expect(page.locator('.part .prose')).to_have_text(['May', 'June <draft>'])
+    for selector, text in (('h2.saved-value', TITLE), ('.chip', LABEL)):
+        cells = page.locator('.saved ' + selector)
+        expect(cells).to_have_count(2)
+        for cell in cells.all():
+            expect(cell).to_have_css('white-space', 'break-spaces')
+            assert cell.text_content().endswith(text)
+    fits(page)
     link(page, '← ' + op)
     link(page, sid + ' · Instruction')
     session = page.url
@@ -116,6 +126,15 @@ def inspect(page, guest, base, record, operator, password):
     link(page, sid)
     link(page, op)
     assert page.url == operation
+    operator('remove goal')
+    page.reload()
+    expect(page.get_by_role('link', name='Current record')).to_have_count(0)
+    expect(page.locator('main')).to_contain_text('Current record unavailable')
+    assert page.goto(base + record).status == 404
+    page.goto(saved)
+    expect(page.locator('.part .prose')).to_have_text(['May', 'June <draft>'])
+    operator('restore goal')
+    page.goto(operation)
     link(page, 'Current record')
     assert page.url == base + record
     assert operator('count') == count
@@ -152,7 +171,7 @@ def inspect(page, guest, base, record, operator, password):
     page.goto(operation)
     expect(page.get_by_text('Current record unavailable', exact=False)).to_be_visible()
     page.goto(saved)
-    expect(page.get_by_text('May')).to_be_visible()
+    expect(page.locator('.part .prose')).to_have_text(['May', 'June <draft>'])
     # A successful GET alone misses a null Origin on the native logout POST.
     for path in (saved, projects, project, goal, session, history, operation, change):
         if path != saved:

@@ -1,16 +1,19 @@
 """Exercise the installed inspector through the host, including direct bookmarks."""
+import json
 from datetime import timedelta
+from itertools import product
 
 from django.contrib.auth.models import Permission
 from django.test import Client
 from django.urls import reverse
+from django.utils.html import escape
 from rest_framework.test import APITestCase
 
 from api.access import provision_team
 from api.graph import write_node
 from api.identity import issue_credential
 from api.models import TeamGrant, WorkspaceDefault
-from apps.notes.history import NOTE, SECTION
+from apps.notes.history import NOTE, SECTION, _text
 from work_history.models import Operation
 
 from .notes.fixtures import HistoryFixture
@@ -309,3 +312,146 @@ class InspectionTests(HistoryFixture, APITestCase):
                     response = self.web.get(path + suffix)
                     self.assertContains(response, 'action="/logout/"')
                     self.assertEqual(response['Referrer-Policy'], 'same-origin')
+
+    def test_field_boundaries_survive_moving_text_between_title_and_body(self):
+        note = self.write('create_note', dict(title='Plan\nA', body='B'))
+        result = self.submit('edit_note', dict(version=1, title='Plan', body='A\nB'),
+                             'move', note_id=note['id'])
+        op = Operation.objects.get(pk=result['operation_id'])
+        event = op.changes.get()
+        for path in (self.route('audit:change', op.pk, event.pk),
+                     self.route('audit:operation', op.pk), self.session_url,
+                     self.route('audit:object', 'notes', note['id'])):
+            with self.subTest(path=path):
+                html = self.get(path).split(f'Change #{event.pk}<', 1)[1]
+                sides = [html.split(f'<strong>{side}</strong>\n', 1)[1].split('</p>', 1)[0]
+                         for side in ('Before', 'After')]
+                self.assertNotEqual(*sides)
+        self.assertEqual(self.client.get(self.base + 'history/notes/' + note['id']).json()
+                         ['results'][0]['changes'][0]['detail']['before'],
+                         dict(title='Plan\nA', body='B'))
+
+    def test_identical_label_swap_keeps_typed_ids_in_saved_bookmarks(self):
+        a, b = [self.write('create_label', dict(name='Dates'))['id'] for _ in range(2)]
+        self.write('membership', dict(version=2, mode='add', label_ids=[a]), note_id=self.nid)
+        result = self.submit('membership', dict(version=3, mode='set', label_ids=[b]),
+                             'swap', note_id=self.nid)
+        op = Operation.objects.get(pk=result['operation_id'])
+        urls = [self.route('desk-saved', op.pk, event.pk) for event in op.changes.all()]
+        self.assertEqual(len(urls), 2)
+        for stage in ('live', 'renamed', 'deleted'):
+            if stage == 'renamed':
+                for pk in (a, b):
+                    self.write('rename_label', dict(version=1, name='Later'), label_id=pk)
+            if stage == 'deleted':
+                self.write('delete_note', dict(version=4), note_id=self.nid)
+                for pk in (a, b):
+                    self.write('delete_label', dict(version=2), label_id=pk)
+            for path in urls:
+                with self.subTest(stage=stage, path=path):
+                    html = self.get(path)
+                    self.assertNotIn('Later', html)
+                    before, after = html.split('<h2>After</h2>')
+                    for panel, selected, excluded in ((before, a, b), (after, b, a)):
+                        self.assertIn('Saved label · v1 · Dates', panel)
+                        self.assertIn('notes.label · ' + selected, panel)
+                        self.assertNotIn(excluded, panel)
+
+    def test_current_record_requires_live_bound_goal(self):
+        self.write('membership', dict(version=2, mode='add', label_ids=[self.lid]), note_id=self.nid)
+        label = self.route('desk-label', self.lid)
+        for stage in ('live', 'deleted', 'restored'):
+            if stage == 'deleted':
+                write_node(self.owner, self.project, 'goal', deleted=True)
+            elif stage == 'restored':
+                write_node(self.owner, self.project, 'goal', value='Restored goal')
+            live = stage != 'deleted'
+            for url in (label, self.current):
+                self.assertEqual(self.web.get(url).status_code, 200 if live else 404)
+            session = self.get(self.session_url)
+            self.assertIn('Original goal', session)
+            self.assertIn('Inspect item 3.', session)
+            self.assertEqual(session.count('Current record unavailable'), 0 if live else 4)
+            for resource, pk, expected in (('notes', self.nid, 3), ('sections', self.section, 1),
+                                           ('labels', self.lid, 2)):
+                timeline = self.get(self.route('audit:object', resource, pk))
+                self.assertEqual(timeline.count('Current record unavailable'), 0 if live else expected)
+            # The existing bearer destinations use project scope, independent
+            # of the browser's configured workspace default.
+            for url in (self.url, self.label_url):
+                self.assertEqual(self.client.get(url).status_code, 200)
+            for op in Operation.objects.all():
+                event = op.changes.get()
+                current = label if op.action == 'notes.create_label' else self.current
+                saved = self.route('desk-saved', op.pk, event.pk)
+                change = self.route('audit:change', op.pk, event.pk)
+                self.get(saved)
+                html = self.get(change)
+                self.assertIn(saved, html)
+                with self.subTest(stage=stage, action=op.action):
+                    self.assertEqual(current in html, live)
+                    self.assertEqual('Current record unavailable' in html, not live)
+        # Neither an absent default nor a different (missing) goal may be
+        # replaced by the original goal of the operation's session.
+        binding = WorkspaceDefault.objects.get(project=self.project)
+        binding.goal_id = 'missing'
+        binding.save()
+        self.assertEqual(self.get(self.session_url).count('Current record unavailable'), 4)
+        binding.delete()
+        self.assertEqual(self.get(self.session_url).count('Current record unavailable'), 4)
+        for url in (label, self.current):
+            self.assertEqual(self.web.get(url).status_code, 404)
+
+    def test_quoted_comparisons_preserve_each_field_without_separator_collisions(self):
+        samples = [' ', '  ', '\t', '\r', '\n', '\r\n', '\n\n', '\xa0', '\u2028', '\u3000',
+                   '😄', '<b>&', '"', '\\n', '\nBody "B"', '\nTitle ', 'x' * 200]
+        # Round-trip rather than matching one choice of escaped punctuation.
+        for title, body in product(samples, ['', *samples]):
+            values = [dict(title='A' + title[:199], body=body), dict(body=body)]
+            for row in values:
+                decoded = {}
+                for line in _text(row).split('\n'):
+                    name, raw = line.split(' ', 1)
+                    decoded[name.lower()] = json.loads(raw)
+                self.assertEqual(decoded, row)
+        for token, version in product(samples, [None, 1, 2]):
+            row = dict(name='Dates' + token[:115])
+            if version:
+                row['version'] = version
+            self.assertEqual(_text(row).split('\n')[0], 'Name ' + json.dumps(row['name'], ensure_ascii=False))
+        self.assertIsNone(_text(None))
+
+    def test_full_escaped_fields_survive_excerpt_limits_and_deletion(self):
+        title = '  A\t<B>  \r\nC  '
+        name = '  Dates\r<em>  & "quoted"\t '
+        body = '\n' + 'x' * 4096 + '\r\n</code><script>tail</script> '
+        label = self.submit('rename_label', dict(version=1, name=name), 'rename', label_id=self.lid)
+        self.write('edit_section', dict(version=2, body=title), note_id=self.nid, section_id=self.section)
+        edit = self.submit('edit_note', dict(title=title, version=3, body=body, label_ids=[self.lid]),
+                           'both', note_id=self.nid)
+        op = Operation.objects.get(pk=edit['operation_id'])
+        event = op.changes.get(object_id=self.nid)
+        bookmark = self.route('desk-saved', op.pk, event.pk)
+        renamed = Operation.objects.get(pk=label['operation_id'])
+        label_bookmark = self.route('desk-saved', renamed.pk, renamed.changes.get().pk)
+        original = op.revision.after
+        self.assertEqual((original['title'], original['body'], original['labels'][0]['name']), (title, body, name))
+        for path in (self.route('audit:operation', op.pk), self.route('audit:change', op.pk, event.pk)):
+            html = self.get(path)
+            self.assertIn(bookmark, html)
+            self.assertIn('…', html)
+            self.assertNotIn('tail&lt;/script&gt;', html)
+        for deleted in (False, True):
+            if deleted:
+                self.write('delete_note', dict(version=4), note_id=self.nid)
+                self.write('delete_label', dict(version=2), label_id=self.lid)
+            for url, fields in ((bookmark, [title, body, name]), (label_bookmark, [name])):
+                page = self.get(url)
+                for value in fields:
+                    self.assertIn(escape(value), page)
+                    self.assertIn(escape(json.dumps(value, ensure_ascii=False)), page)
+                self.assertNotIn('<script>tail', page)
+                self.assertNotIn('<em>', page)
+                self.assertIn('notes.label · ' + self.lid, page)
+        self.assertEqual(Operation.objects.get(pk=op.pk).revision.after, original)
+        self.assertEqual(self.lookup('edit_note', 'both').json()['result'], original)
