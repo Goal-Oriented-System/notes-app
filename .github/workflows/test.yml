@@ -1,0 +1,80 @@
+name: Host
+on: [push, pull_request]
+permissions:
+  contents: read
+env:
+  GOOSE_SHA: 1ccef637794c34bfaefa978e9a86ff086febb11d
+  WHEEL_SHA256: 8aadf8660d788047a84c1a6c29b37809dea2c419743daac1c1917f47b9db5d50
+
+jobs:
+  dependency:
+    runs-on: ubuntu-latest
+    steps:
+      # No example checkout or host code in this job. Only checkout sees
+      # the repository credential. Never persist it for the build.
+      - uses: actions/checkout@v4
+        with:
+          repository: Goal-Oriented-System/goose-api
+          ref: ${{ env.GOOSE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify source and reproduce wheel
+        run: |
+          test "$(git rev-parse HEAD)" = "$GOOSE_SHA"
+          python -m pip install -r wheel_tests/build-requirements.txt
+          bash wheel_tests/build.sh "$GOOSE_SHA" "$RUNNER_TEMP/wheels"
+          printf '%s  %s\n' "$WHEEL_SHA256" "$RUNNER_TEMP"/wheels/*.whl | sha256sum -c -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upstream-wheel
+          path: ${{ runner.temp }}/wheels/*.whl
+          if-no-files-found: error
+          retention-days: 1
+
+  test:
+    needs: dependency
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ['3.12', '3.15']
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable
+          POSTGRES_DB: example_ci
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: upstream-wheel
+          path: ${{ runner.temp }}/wheels
+      - name: Install verified dependency without upstream credentials
+        run: |
+          test "$(cat requirements.txt)" = "goose-api @ git+https://github.com/Goal-Oriented-System/goose-api.git@$GOOSE_SHA"
+          printf '%s  %s\n' "$WHEEL_SHA256" "$RUNNER_TEMP"/wheels/*.whl | sha256sum -c -
+          python -m pip install "$RUNNER_TEMP"/wheels/*.whl 'psycopg[binary]>=3.2,<4'
+          python -m pip check
+      - name: Check fresh migration, discovery and restart
+        run: |
+          python manage.py check
+          python manage.py makemigrations --check --dry-run
+          python manage.py test -v2
+          python tests/restart.py
+      - name: Test on disposable PostgreSQL
+        env:
+          EXAMPLE_TEST_PGPORT: ${{ job.services.postgres.ports[5432] }}
+          EXAMPLE_TEST_PGPASSWORD: disposable
+        run: python manage.py test --settings=config.postgres_ci -v2
