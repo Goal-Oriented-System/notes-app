@@ -62,3 +62,8 @@ DATABASES = {'default': {
 }}
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'home'
+
+# Explicit local host policy. No group or global user receives a new grant.
+NOTES_HISTORY_AUDITORS = True
+NOTES_HISTORY_HIDDEN = {}
+WORK_HISTORY_BROWSER_ROUTES = ('desk-note', 'desk-label', 'desk-saved')

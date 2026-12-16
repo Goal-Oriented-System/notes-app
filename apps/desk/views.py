@@ -1,5 +1,6 @@
 """Browser navigation and explicit host administration. No cookie auth on the API."""
 
+from copy import copy
 from functools import wraps
 from uuid import uuid4
 
@@ -15,17 +16,20 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.safestring import mark_safe
 from django.utils.crypto import constant_time_compare, salted_hmac
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_safe
 
 from api.access import AccessDenied, active_memberships, permitted_projects, require_access
 from api.browser import browser_actor
-from api.graph import latest_node
 from api.models import Invitation, Organization, Team, TeamGrant, WorkspaceDefault
 from api.workspaces import create_shared, invite, join, revoke, setup_workspace, workspaces
+from work_history.operations import OperationError
+from apps.notes import history
 from apps.notes.services import NoteError, browse, read
 from .accounts import LoginForm, human
+from .navigation import default
 
 User = get_user_model()
 
@@ -144,15 +148,6 @@ def remove(request, user, key, membership_id=None, invitation=None):
     return redirect('workspace', key)
 
 
-def default(org, actor, *, write=False):
-    binding = WorkspaceDefault.objects.filter(
-        organization=org, project__organization=org,
-        project__in=permitted_projects(actor, write=write),
-    ).select_related('project').first()
-    if binding and latest_node(actor, binding.project, binding.goal_id):
-        return binding.project
-
-
 @command
 def grant(request, user, key, membership_id, pid):
     org = owner(user, key)
@@ -182,19 +177,19 @@ class Search(forms.Form):
 @never_cache
 @login_required
 @require_safe
-def page(request, key=None, section='home', pid=None, note_id=None):
+def page(request, key=None, section='home', pid=None, note_id=None, **params):
     if request.method == 'HEAD' and (
         explicit_credentials(request) or not constant_time_compare(
             request.headers.get('X-Desk-Page', ''), binding(request, request.path))
     ):
         return HttpResponse(status=403)
     try:
-        return show(request, browser_actor(request), key, section, pid, note_id)
-    except (AccessDenied, NoteError, Http404):
+        return show(request, browser_actor(request), key, section, pid, note_id, **params)
+    except (AccessDenied, NoteError, OperationError, Http404):
         return HttpResponse("Page unavailable.", status=404)
 
 
-def show(request, actor, key, section, pid, note_id):
+def show(request, actor, key, section, pid, note_id, **params):
     spaces = list(workspaces(actor))
     org = next((o for o in spaces if o.key == key), None)
     context = dict(spaces=spaces, current=org, section=section, sign_out=post(request, 'logout'))
@@ -222,14 +217,42 @@ def show(request, actor, key, section, pid, note_id):
                     .select_related('user').order_by('pk')
                 ], pending=[(i.user, post(request, 'cancel', key, i.pk))
                             for i in org.invitation_set.select_related('user').order_by('pk')])
+        if section == 'history':
+            # Request only the trusted server-rendered main element. Preserve
+            # malformed and duplicate query parameters for upstream rejection.
+            inner = copy(request)
+            inner.GET = request.GET.copy()
+            if inner.GET.getlist('fragment') in ([], ['0'], ['1']):
+                inner.GET['fragment'] = '1'
+            response = params.pop('inspector')(inner, workspace=key, **params)
+            if response.status_code != 200:
+                return response
+            context['panel'] = mark_safe(response.content.decode(response.charset))
+            return protected(private_page(request, 'inspection.html', context))
+        if section == 'saved':
+            if not 0 < pid < 2**63:
+                raise Http404
+            project = get_object_or_404(projects, pk=pid)
+            record = history.saved(actor, project, **params)
+            context.update(record, project=project)
+            response = private_page(request, 'notes/saved.html', context)
+            if record != history.saved(actor, project, **params):
+                raise Http404
+            return protected(response)
         if section in ('notes', 'labels'):
             if not routine or (pid is not None and pid != routine.pk):
                 raise Http404
             context['editable'] = permitted_projects(actor, write=True).filter(pk=routine.pk).exists()
             if section == 'labels':
-                context['labels'] = read(actor, routine.pk, 'labels')
+                label_id = params.get('label_id')
+                rows = read(actor, routine.pk, 'labels', label_id)
+                context['labels'] = [rows] if label_id else rows
+                history.attach_links(actor, routine, 'labels', context['labels'])
             elif note_id:
-                context['note'] = read(actor, routine.pk, 'notes', note_id)
+                note = context['note'] = read(actor, routine.pk, 'notes', note_id)
+                history.attach_links(actor, routine, 'notes', [note])
+                if note.get('history_url'):
+                    history.attach_links(actor, routine, 'sections', note['sections'])
             else:
                 filters = Search(request.GET)
                 if not filters.is_valid():
@@ -253,3 +276,20 @@ def private_page(request, template, context, *, status=200, extra=None):
     if not context.get('current'):
         context['create'] = post(request, 'create', uuid4())
     return render(request, template, context | (extra or {}), status=status)
+
+
+def inspection_page(inspector):
+    def mounted(request, workspace, **keys):
+        return page(request, workspace, 'history', inspector=inspector, **keys)
+    return mounted
+
+
+def protected(response):
+    # Keep the native logout POST origin without forwarding history URLs off-site.
+    response['Referrer-Policy'] = 'same-origin'
+    response['X-Frame-Options'] = 'DENY'
+    response['Content-Security-Policy'] = (
+        "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; "
+        "form-action 'self'; frame-ancestors 'none'"
+    )
+    return response

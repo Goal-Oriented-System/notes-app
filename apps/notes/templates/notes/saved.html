@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% block title %}Saved versions{% endblock %}
+{% block content %}
+<a class="back" href="{% url 'audit:operation' current.key project.pk operation_id %}">← Operation #{{ operation_id }}</a>
+<h1>Saved versions</h1>
+<p>Change #{{ change_id }} · {{ project.title }} · Names and values as recorded at the time.</p>
+{% for side, record in versions %}
+<h2>{{ side }}</h2>
+{% if record %}
+<article class="paper saved">
+<small>Version {{ record.version }} · {% if record.title != None %}notes.note{% else %}notes.label{% endif %} · {{ record.id }}</small>
+{% if record.title != None %}
+<h2 class="saved-value">{{ record.title }}</h2>
+{% for label in record.labels %}
+<div class="saved-label">
+<span class="chip saved-value">Saved label · v{{ label.version }} · {{ label.name }}</span>
+<small>notes.label · {{ label.id }}</small>
+</div>
+{% endfor %}
+<div class="prose">{{ record.body }}</div>
+{% for part in record.sections %}
+<section class="part"><small>Section {{ forloop.counter }} · notes.notesection · {{ part.id }}</small>
+<div class="prose">{{ part.body }}</div></section>
+{% endfor %}
+{% else %}<h2 class="saved-value">Saved label · {{ record.name }}</h2>{% endif %}
+<details><summary>Exact field values</summary>
+<code class="saved-value">{{ record.exact }}</code></details>
+</article>
+{% else %}<p>No record on this side of the change.</p>{% endif %}
+{% endfor %}
+{% endblock %}

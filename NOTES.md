@@ -5,8 +5,8 @@ bindings and history projections. The installed wheel supplies project
 grants, sessions, the operation writer and both history queries. The
 `apply` and `apply_human` entry points in `apps.notes.services` share
 validation, the locked writer, change recording and receipt construction.
-The host registers one Notes adapter with project-wide access to entire
-snapshots under its existing change grant and masking policy. There is no admin,
+The host registers one Notes adapter. It checks current project rights and
+[disclosure of the whole snapshot](INSPECTION.md#disclosure) separately. There is no admin,
 bulk, import or background write endpoint. Direct ORM writes are unsupported
 and guarded. Trusted code with raw SQL access remains outside this boundary.
 
@@ -109,8 +109,10 @@ unchanged. Each object's UUID is scoped to its project and model. Reusing
 a deleted identity in that scope aborts the command. A deleted record loses
 its live link and its saved values remain in authorized history.
 
-Current project view suffices for a live read. History, receipts and edits
+Current project view suffices for a live read. Receipts and edits
 require current view and change grants for the principal and any sponsor.
+History requires view plus either change or an explicit scoped history
+grant in this host. Both parties must qualify.
 `NOTES_HISTORY_MASKED_PRINCIPALS` suppresses values, reasons and links in
 history and blocks exact receipts and mutation replay. History defaults to
 25 operations. Pass `limit` (1–100) and the previous response's
@@ -136,14 +138,13 @@ The comparison source is the frozen pilot at
 `b4982d937ea451a969a53e2aa06e05461e1f2b21`. All 54 domain tests moved to
 `tests.notes` as command, history, evidence, query and briefing tests.
 New cases cover copied contexts, identity reuse and links through deletion.
-The six inspection tests and the separate browser walkthrough stay in the
-comparison installation until B09 and B11 cover the shared inspector and
-host navigation. They cover read-only navigation, access loss, masking,
+The [inspection map](INSPECTION.md#test-map) pairs the six baseline
+inspection tests and browser walkthrough with their replacements. They cover read-only navigation, access loss, masking,
 sponsorship, interrupted sessions, deletion, escaping and missing reasons.
 
 Use the [host checks](README.md#checks) on both databases. Standard discovery
 includes 58 Notes command and history tests, 15 host and workspace tests
-and 23 document and editor tests. SQLite skips 14 locking cases.
+plus 23 document/editor and 14 inspection tests. SQLite skips 14 locking cases.
 PostgreSQL exercises all of them, including revocation during a lock wait.
 Run the separate selective-page benchmark with the disposable PostgreSQL
 settings from the host checks.

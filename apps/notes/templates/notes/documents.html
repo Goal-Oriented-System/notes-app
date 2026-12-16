@@ -7,6 +7,7 @@
 <p>Labels belong to this project. Choose which ones to attach from an open note.</p>
 {% for label in labels %}
 <div class="row"><strong>{{ label.name }}</strong>
+{% if label.history_url %}<small><a href="{{ label.history_url }}">History</a></small>{% endif %}
 {% if editable %}<div class="line">
 <a href="{% url 'documents:rename_label' current.key routine.pk label.id %}">Rename</a>
 <a class="danger" href="{% url 'documents:delete_label' current.key routine.pk label.id %}">Delete</a>
@@ -28,6 +29,7 @@
 {% for part in note.sections %}
 <section class="part">
 <div class="bar"><span class="tag">Section {{ forloop.counter }}</span>
+{% if part.history_url %}<small><a href="{{ part.history_url }}">Section history</a></small>{% endif %}
 {% if editable %}<div class="line">
 <a href="{% url 'documents:edit_section' current.key routine.pk note.id part.id %}">Edit section</a>
 <a class="danger" href="{% url 'documents:delete_section' current.key routine.pk note.id part.id %}">Delete section</a>
@@ -37,7 +39,7 @@
 {% endfor %}
 {% if editable %}<a class="add" href="{% url 'documents:add_section' current.key routine.pk note.id %}">+ Add section</a>{% endif %}
 </article>
-<div class="bar"><small>Version {{ note.version }}</small>
+<div class="bar"><small>Version {{ note.version }}{% if note.history_url %} · <a href="{{ note.history_url }}">History</a>{% endif %}</small>
 {% if editable %}<a class="danger" href="{% url 'documents:delete_note' current.key routine.pk note.id %}">Delete note</a>{% endif %}</div>
 {% else %}
 <div class="bar"><h1>Notes</h1><div class="line">

@@ -1,6 +1,14 @@
 from django.urls import include, path
 
+from work_history import inspection_urls
 from apps.desk import views
+
+# Keep the installed names, converters and view. Add the host login shell
+# at the route boundary, including direct bookmarks and fragments.
+history = [
+    path(str(route.pattern), views.inspection_page(route.callback), name=route.name)
+    for route in inspection_urls.urlpatterns
+]
 
 urlpatterns = [
     path('', views.page, name='home'),
@@ -17,6 +25,11 @@ urlpatterns = [
     path('<slug:key>/cancel/<uuid:invitation>/', views.remove, name='cancel'),
     path('<slug:key>/grant/<int:membership_id>/<int:pid>/', views.grant, name='grant'),
     path('<slug:key>/goose/projects/', views.page, {'section': 'projects'}, name='desk-projects'),
+    path('<slug:workspace>/history/', include((history, inspection_urls.app_name), namespace='audit')),
+    path('<slug:key>/notes/<int:pid>/saved/<int:operation_id>/<int:change_id>/',
+         views.page, {'section': 'saved'}, name='desk-saved'),
+    path('<slug:key>/notes/<int:pid>/labels/<uuid:label_id>/',
+         views.page, {'section': 'labels'}, name='desk-label'),
     path('<slug:key>/notes/', views.page, {'section': 'notes'}, name='desk-notes'),
     path('<slug:key>/notes/<int:pid>/<uuid:note_id>/', views.page, {'section': 'notes'}, name='desk-note'),
     path('<slug:key>/notes/<int:pid>/labels/', views.page, {'section': 'labels'}, name='desk-labels'),
