@@ -18,6 +18,17 @@ SECTION = NoteSection._meta.label_lower
 RESOURCES = {'notes': NOTE, 'labels': LABEL, 'sections': SECTION}
 
 
+NAMESPACE = 'notes'
+ACTIONS = {'notes.' + name for name in COMMANDS}
+ROOTS = {NOTE, LABEL}
+REVISION = Revision
+
+
+def complete(actor, project, operation):
+    # The same project policy covers every field, including unchanged values.
+    return True
+
+
 def authorize(actor, project):
     # Notes history, including tombstones, requires both view and change grants.
     require_access(actor, project, write=True)
@@ -28,9 +39,9 @@ def masked(actor):
     return actor.principal.pk in restricted or (actor.sponsor is not None and actor.sponsor.pk in restricted)
 
 
-def visible(operations, changes):
+def visible(actor, project, operations, changes):
     return (
-        operations.filter(action__in=['notes.' + name for name in COMMANDS]),
+        operations.filter(action__in=ACTIONS),
         changes.filter(root_model__in=[NOTE, LABEL], object_model__in=RESOURCES.values()),
     )
 

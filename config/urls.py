@@ -19,4 +19,6 @@ urlpatterns = [
     path('<slug:key>/goose/projects/', views.page, {'section': 'projects'}, name='desk-projects'),
     path('<slug:key>/notes/', views.page, {'section': 'notes'}, name='desk-notes'),
     path('<slug:key>/notes/<int:pid>/<uuid:note_id>/', views.page, {'section': 'notes'}, name='desk-note'),
+    path('<slug:key>/notes/<int:pid>/labels/', views.page, {'section': 'labels'}, name='desk-labels'),
+    path('<slug:key>/notes/<int:pid>/', include('apps.notes.browser_urls')),
 ]

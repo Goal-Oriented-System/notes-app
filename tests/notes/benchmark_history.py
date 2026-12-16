@@ -33,6 +33,7 @@ class HistoryPlans(NotesFixture, TestCase):
                 with CaptureQueriesContext(connection) as queries:
                     page = history(self.actor, self.pid, **scope)
                 self.assertTrue(page['results'])
-                sql, = [q['sql'] for q in queries if 'FROM "work_history_operation"' in q['sql']]
+                # Select the page projection, excluding later authorization reads.
+                sql, = [q['sql'] for q in queries if 'AS "actor_kind"' in q['sql']]
                 cursor.execute('EXPLAIN (ANALYZE, BUFFERS) ' + sql)
                 print(scope, *[row[0] for row in cursor], sep='\n')

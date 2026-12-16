@@ -1,8 +1,10 @@
 # goose-example-app
 
 BeeDesk is a local Django host for [Notes](NOTES.md) and GoOSe.
-One login opens workspace navigation, current notes and project lists.
-Editing and the common history browser follow in later slices.
+One login opens workspace navigation, searchable documents and project lists.
+Use **Notes → New note** in your personal workspace or an authorized shared
+project. Edit the document or individual sections, manage labels and
+confirm deletions. Shared history navigation follows in B11.
 
 ## Local setup
 
@@ -34,7 +36,7 @@ confers no project access. Legacy public goals are absent.
 ## Accounts and navigation
 
 Use a fresh synthetic installation. Migration installs Django database sessions
-and the API workspace schema including 0010. The host overrides the interactive
+and the API workspace schema through 0012. The host overrides the interactive
 and noninteractive createsuperuser command to provision a confirmed human,
 personal space, creator grant, default project and routine goal together.
 For a regular account run `python manage.py human alice` and enter the password
@@ -66,7 +68,10 @@ Visible tabs compare it locally each second to catch missed notifications.
 JavaScript is required for private pages. A same-origin HEAD check returns
 only a status. It runs the same Django view at the same URL and compares
 a signed rendering of the permitted page, including workspace links and
-owner controls. It ignores the random create nonce and CSRF mask. A change
+owner controls. For workspaces it ignores the random create nonce and CSRF mask.
+Editors revalidate login, project, target and navigation while excluding
+form content and per-intent tokens from the comparison. A concurrent edit
+can therefore reach the version check without silently replacing a draft. A change
 clears the old page before loading fresh HTML. Loss of access yields a
 generic unavailable page. This costs an extra server render and query on
 each check. It does not push remote revocations to an already visible tab.
@@ -78,15 +83,15 @@ checkout. Migrate and create new accounts. Keep old snapshots offline.
 ## Dependency and rollback
 
 This host consumes the upstream package. GoOSe never fetches the host.
-B04/B05 pin on the verified DEV_REFOCUS merge of Goal-Oriented-System/goose-api:
+B09 pin on the verified DEV_REFOCUS merge of Goal-Oriented-System/goose-api:
 
-- Git SHA `e1923004e9d1e5ccd13261512088942db3d2f1eb`
+- Git SHA `f447bf1cc8c86c2fce074d448f32efcd4a1fba3d`
 - Wheel `goose_api-0.1.0.dev0-py3-none-any.whl`
-- SHA-256 `31653146d0a917dd56ef8457e76b0ccfc7c8e7f09d7743099bf18fb2ce78e569`
+- SHA-256 `3de8967b5b224d63f7ab7706059f1a6a7cf64fc1819e4a95e084f15db37aa7d1`
 
 Pip builds from the immutable Git requirement. The fixed timestamp avoids
 a different ZIP header when reproducing the wheel. For a byte-verified
-installation follow [the pinned build instructions](https://github.com/Goal-Oriented-System/goose-api/blob/e1923004e9d1e5ccd13261512088942db3d2f1eb/INSTALL.md#reproduce-a-pinned-wheel)
+installation follow [the pinned build instructions](https://github.com/Goal-Oriented-System/goose-api/blob/f447bf1cc8c86c2fce074d448f32efcd4a1fba3d/INSTALL.md#reproduce-a-pinned-wheel)
 with the SHA and digest above, then install the checked wheel directly
 in place of the requirements step. CI builds that artifact separately,
 verifies the digest on both sides of the transfer and passes only the
@@ -108,7 +113,9 @@ and the new SHA is on the upstream integration branch. Use
 upstream fetch. Update the single requirements pin, CI and this record
 together. Keep the previous host revision with its wheel and a matching
 local database snapshot. Restore only a compatible pair, preserving
-revocations. The previous B01 pin was 8a89d371a8bee4e47d89946d1b9bb2b42174da2c.
+revocations. The previous host pin was
+`e1923004e9d1e5ccd13261512088942db3d2f1eb`, SHA-256
+`31653146d0a917dd56ef8457e76b0ccfc7c8e7f09d7743099bf18fb2ce78e569`.
 
 ## Checks
 
@@ -129,6 +136,8 @@ EXAMPLE_TEST_PGPASSWORD for its postgres user with test database creation
 rights. Run `python manage.py test --settings=config.postgres_ci -v2`.
 
 For the separate synthetic Chromium walkthrough, install Playwright and
-Chromium in a test environment and run `python tests/browser.py`. It uses
+Chromium in a test environment and run `python tests/browser.py` for workspace access
+and `python tests/document_browser.py` for phone-width document editing,
+a competing bot revision and persistence across restarts. Each uses
 an isolated copy and a loopback server. Set HOST_PYTHON to the host virtual
 environment's Python if the browser driver runs in a separate environment.
