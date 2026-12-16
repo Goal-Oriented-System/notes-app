@@ -60,15 +60,72 @@ def journey(browser, base, password, seed_notes):
     other.get_by_role('button', name='Accept invitation').click()
     expect(other.get_by_text('No projects available.', exact=False)).to_be_visible()
     assert other.goto(shared[0] + 'notes/').status == 404
-    north.reload()
+    seed_notes()
+    north.evaluate("window.dispatchEvent(new Event('focus'))")
     north.get_by_role('button', name='Grant project access').click()
     expect(north.get_by_role('button', name='Grant project access')).to_have_count(0)
     assert other.goto(shared[0] + 'notes/').status == 200
+
+    disclosures = []
+
+    def freeze(path, forbidden, context=guest):
+        page = context.new_page()
+        assert page.goto(path).status == 200
+        expect(page.locator('main')).to_be_visible()
+        page.on('console', lambda event: disclosures.append(path) if event.text == 'disclosure' else None)
+        page.evaluate('''text => {
+            const body = document.body
+            if (!body.textContent.includes(text)) throw Error('Missing fixture')
+            let armed = false
+            document.addEventListener('freeze', () => { armed = true })
+            new MutationObserver(() => {
+                if (armed && !body.hidden && body.textContent.includes(text)) console.log('disclosure')
+            }).observe(body, {attributes: true, attributeFilter: ['hidden']})
+        }''', forbidden)
+        # Headless Chromium can acknowledge CDP freeze without emitting
+        # a lifecycle event. Dispatch it explicitly and verify the page is hidden.
+        page.evaluate("document.dispatchEvent(new Event('freeze'))")
+        expect(page.locator('body')).to_be_hidden()
+        return page
+
+    def resume(page):
+        expect(page.locator('body')).to_be_hidden()
+        page.evaluate("document.dispatchEvent(new Event('resume'))")
+        page.bring_to_front()
+        return page
+
+    note_url = other.get_by_role('link', name='Private North').get_attribute('href')
+    protected = [freeze(note_url, 'Confidential North') for _ in range(2)]
+    listing = freeze('/', 'North')
+    controls = freeze(shared[0], 'Remove member', owner)
+    personal_link = other.get_by_role('link', name='Personal', include_hidden=True).first
+    personal_guest = freeze(personal_link.get_attribute('href'), 'North')
     north.get_by_role('button', name='Remove member').click()
     expect(north.get_by_role('button', name='Remove member')).to_have_count(0)
+    denied = resume(protected[0])
+    expect(denied.get_by_text('Confidential North')).to_have_count(0)
+    expect(denied.get_by_text('Page unavailable.')).to_be_visible()
+    expect(resume(listing).locator('main')).not_to_contain_text('North')
+    expect(resume(personal_guest).get_by_role('heading', name='Personal')).to_be_visible()
+    expect(resume(controls).get_by_role('heading', name='North')).to_be_visible()
+    expect(controls.get_by_text('Remove member')).to_have_count(0)
     assert other.reload().status == 404
+    north.get_by_label('Invite by account name').fill('bob')
+    north.get_by_role('button', name='Invite').click()
+    expect(north.get_by_role('button', name='Cancel invitation')).to_be_visible()
+    other.goto('/')
+    other.get_by_role('button', name='Accept invitation').click()
+    expect(other.get_by_text('No projects available.', exact=False)).to_be_visible()
+    expect(resume(protected[1]).get_by_text('Confidential North')).to_have_count(0)
+    expect(protected[1].get_by_text('Page unavailable.')).to_be_visible()
+    assert other.goto(note_url).status == 404
+    assert not disclosures, disclosures
+    # A revalidation may already be replacing the stale owner page.
+    # Wait for the rejoined member instead of racing a forced reload.
+    north.evaluate("window.dispatchEvent(new Event('focus'))")
+    north.get_by_role('button', name='Remove member').click()
+    expect(north.get_by_role('button', name='Remove member')).to_have_count(0)
 
-    seed_notes()
     private = []
     for index, name in enumerate(('North', 'South')):
         document = owner.new_page()
@@ -79,8 +136,8 @@ def journey(browser, base, password, seed_notes):
         document.get_by_role('link', name='Private ' + name).click()
         expect(document.get_by_text('Confidential ' + name)).to_be_visible()
         private.append(document)
-    suspended = owner.new_cdp_session(private[1])
-    suspended.send('Page.setWebLifecycleState', {'state': 'frozen'})
+    private[1].evaluate("document.dispatchEvent(new Event('freeze'))")
+    expect(private[1].locator('body')).to_be_hidden()
     tab.bring_to_front()
     assert owner.request.post('/logout/').status == 403
     tab.locator('.account summary').click()
@@ -94,8 +151,7 @@ def journey(browser, base, password, seed_notes):
     tab.go_back()
     expect(tab.get_by_role('heading', name='Sign in')).to_be_visible()
     login(tab, 'bob')
-    suspended.send('Page.setWebLifecycleState', {'state': 'active'})
-    private[1].bring_to_front()
+    resume(private[1])
     expect(private[1].get_by_text('Confidential South')).not_to_be_visible()
     expect(private[1].get_by_text('Confidential South')).to_have_count(0)
     expect(private[1].get_by_role('heading', name='Sign in').or_(

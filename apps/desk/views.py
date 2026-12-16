@@ -11,6 +11,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
@@ -173,36 +174,28 @@ def grant(request, user, key, membership_id, pid):
 
 
 @never_cache
-@require_safe
-def current_login(request):
-    """No data or redirects. A suspended page must prove the same active login."""
-    try:
-        browser_actor(request)
-    except AccessDenied:
-        return HttpResponse(status=403)
-    if not constant_time_compare(request.headers.get('X-Desk-Page', ''), binding(request, request.path)):
-        return HttpResponse(status=403)
-    return HttpResponse(status=204)
-
-
-@never_cache
 @login_required
 @require_safe
 def page(request, key=None, section='home', pid=None, note_id=None):
+    if request.method == 'HEAD' and (
+        explicit_credentials(request) or not constant_time_compare(
+            request.headers.get('X-Desk-Page', ''), binding(request, request.path))
+    ):
+        return HttpResponse(status=403)
     try:
         return show(request, browser_actor(request), key, section, pid, note_id)
-    except (AccessDenied, NoteError) as exc:
-        raise Http404 from exc
+    except (AccessDenied, NoteError, Http404):
+        return HttpResponse("Page unavailable.", status=404)
 
 
 def show(request, actor, key, section, pid, note_id):
     spaces = list(workspaces(actor))
     org = next((o for o in spaces if o.key == key), None)
-    context = dict(login_check=post(request, 'current-login'), spaces=spaces, current=org, section=section, sign_out=post(request, 'logout'))
+    context = dict(spaces=spaces, current=org, section=section, sign_out=post(request, 'logout'))
     if key is None:
-        context.update(create=post(request, 'create', uuid4()), invites=[
+        context.update(invites=[
             (item.organization, post(request, 'accept', item.pk))
-            for item in Invitation.objects.filter(user=request.user).select_related('organization')
+            for item in Invitation.objects.filter(user=request.user).select_related('organization').order_by('pk')
         ])
     elif not org:
         raise Http404
@@ -220,9 +213,9 @@ def show(request, actor, key, section, pid, note_id):
                      post(request, 'grant', key, m.pk, routine.pk) if can_grant and not
                      permitted_projects(m.user, write=True).filter(pk=routine.pk).exists() else None)
                     for m in active_memberships().filter(organization=org).exclude(user=request.user)
-                    .select_related('user')
+                    .select_related('user').order_by('pk')
                 ], pending=[(i.user, post(request, 'cancel', key, i.pk))
-                            for i in org.invitation_set.select_related('user')])
+                            for i in org.invitation_set.select_related('user').order_by('pk')])
         if section == 'notes':
             if not routine or (pid is not None and pid != routine.pk):
                 raise Http404
@@ -230,4 +223,16 @@ def show(request, actor, key, section, pid, note_id):
                 context['note'] = read(actor, routine.pk, 'notes', note_id)
             else:
                 context['notes'] = read(actor, routine.pk, 'notes')
+    # Bind the proof to what this login can see now, including navigation,
+    # forms and controls. Both renders share the same resolved data. Omit
+    # the per-render CSRF mask and random create command from the comparison.
+    login = binding(request, request.path)
+    projection = render_to_string('home.html', dict(context, csrf_token='proof'), request=request)
+    stamp = salted_hmac('desk.page', login + projection, algorithm='sha256').hexdigest()
+    if request.method == 'HEAD':
+        unchanged = constant_time_compare(request.headers.get('X-Desk-Stamp', ''), stamp)
+        return HttpResponse(status=204 if unchanged else 409)
+    context['login_check'] = dict(url=request.path, binding=login, stamp=stamp)
+    if key is None:
+        context['create'] = post(request, 'create', uuid4())
     return render(request, 'home.html', context)

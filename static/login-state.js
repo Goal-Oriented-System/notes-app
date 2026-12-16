@@ -3,11 +3,12 @@
 (() => {
   const key = "beedesk:check-login"
   const body = document.body
-  const {check, binding, login} = body.dataset
+  const {check, binding, stamp, login} = body.dataset
   let seen = crypto.randomUUID()
   try { localStorage.setItem(key, seen) } catch {}
   if (!check) return
 
+  let frozen = false
   let generation = 0
   function hide() {
     generation++
@@ -15,21 +16,21 @@
   }
   async function verify() {
     hide()
-    if (document.hidden) return
+    if (frozen || document.hidden) return
     const mine = generation
-    let valid = false
+    let status
     try {
       const response = await fetch(check, {
         method: "HEAD", cache: "no-store", redirect: "error",
-        headers: {"X-Desk-Page": binding},
+        headers: {"X-Desk-Page": binding, "X-Desk-Stamp": stamp},
       })
-      valid = response.status === 204
+      status = response.status
     } catch {}
     if (generation !== mine || document.hidden) return
-    if (valid) body.hidden = false
+    if (status === 204) body.hidden = false
     else {
       body.replaceChildren()
-      location.replace(login)
+      location.replace(status === 409 || status === 404 ? check : login)
     }
   }
   function sync() {
@@ -45,10 +46,20 @@
   // Some browsers keep several documents visible without a focus event.
   // A missed signal costs only a local nonce comparison until it changes.
   setInterval(() => { if (!document.hidden) sync() }, 1000)
-  window.addEventListener("pagehide", hide)
-  window.addEventListener("pageshow", event => { if (event.persisted) verify() })
-  document.addEventListener("freeze", hide)
-  document.addEventListener("resume", verify)
+  function suspend() {
+    frozen = true
+    hide()
+  }
+  function resume() {
+    frozen = false
+    verify()
+  }
+  // A check from another tab must not replace a form submission's redirect.
+  document.addEventListener("submit", suspend)
+  window.addEventListener("pagehide", suspend)
+  window.addEventListener("pageshow", event => { if (event.persisted) resume() })
+  document.addEventListener("freeze", suspend)
+  document.addEventListener("resume", resume)
   document.addEventListener("visibilitychange", verify)
   window.addEventListener("focus", verify)
   verify()

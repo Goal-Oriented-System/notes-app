@@ -7,7 +7,7 @@ from api.sessions import open_session
 from apps.notes.services import apply
 
 
-def make_note(org):
+def start_note(org):
     credential, token = issue_credential(org.owner)
     actor = authenticate_bearer(token)
     binding = org.workspacedefault
@@ -17,7 +17,11 @@ def make_note(org):
                               source='human', expected_seconds=600)
     result = apply(actor, project.pk, session.pk, 'create_note',
                    {'title': 'Private ' + org.name, 'body': 'Confidential ' + org.name}, key='example')
-    return result['result']['id']
+    return actor, session, result['result']['id']
+
+
+def make_note(org):
+    return start_note(org)[2]
 
 
 if __name__ == '__main__':
