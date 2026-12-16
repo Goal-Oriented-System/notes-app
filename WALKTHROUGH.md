@@ -97,15 +97,43 @@ print(operation)
   the published dates.**, the original and current goal, interruption,
   **Which year?** and **Outcome unknown**. Neither the change nor the
   recovery proves the year or completes the assignment.
-* Follow **GoOSe → Workspace → routine** back through that session and
-  operation to **Current record**. Use **Make a correction**, add a
-  reason and save. Confirm the new human change and the earlier worker
-  change are both inspectable. [Inspection details](INSPECTION.md) cover
-  filters, previous values and related changes.
+
+### Correct the date and check both edits
+
+1. Follow **GoOSe → Workspace → routine** back through the first worker’s
+   session and operation to **Current record**. Beside the section that
+   says `June <draft>`, select **Edit section**. Replace the text with
+   **June (year unknown)**. Enter **The year still needs confirmation.**
+   as the reason and save. Check the section changed and the note body
+   still says **Meeting**.
+2. Separately, select **Make a correction** at the top of the note. This
+   edits the parent note. Change its body to **Meeting date pending
+   confirmation.** and enter **Flag the open date in the summary.** as
+   the reason. Save. Under **History** open **Earlier version** on that
+   operation. Check the two note bodies and the unchanged corrected
+   section on both sides. A reason alone can yield a receipt without a
+   version increase or a saved change.
+3. Return to the note. Choose **Section history** beside the date, enter
+   `notes.edit_section` in **Exact action** and select **Filter**. Leave
+   **Actor ID** blank. Expect two updates, newest first. Compare their
+   actor numbers, stated reasons and **Earlier version** links.
+
+   | Actor | Stated reason | Before | After |
+   | --- | --- | --- | --- |
+   | Human (Alice) | The year still needs confirmation. | `June <draft>` | June (year unknown) |
+   | Bot (first worker, sponsored by Alice) | `Calendar <revision>` | May | `June <draft>` |
+
+   The worker’s actor number should match the second number printed in
+   `work`. Alice’s number should match its sponsor. Both comparisons refer
+   to the same section ID. Bookmark both. The worker’s original comparison
+   should still match your first bookmark.
+4. Reopen the first worker’s session. **Which year?** should still be open
+   with **Outcome unknown**. The human clarified the uncertainty without
+   establishing a year.
 
 ### Mask, revoke and delete
 
-As Bob reopen North, the note, History and the saved comparison. There
+As Bob reopen North, the note, History and both saved comparisons. There
 should be no edit controls. Save the direct URLs. Stop the server and run
 this from the activated server terminal to mask Bob's historical values
 for one process only.
@@ -128,12 +156,13 @@ In the still-open operator shell remove only the synthetic history grant.
 project.teamgrant_set.get(team__name="Auditors", permission__codename="view_history").delete()
 ```
 
-Refocus and reload Bob's bookmarks. History and the comparison should
+Refocus and reload Bob's bookmarks. History and both comparisons should
 be unavailable even though Bob can still read the live note. Sign out,
 then retry the URLs. Already visible pages receive no instant remote
 revocation push. New requests check current access. As Alice delete the
-note. Its live bookmark should fail. Alice's comparison bookmark should
-still show the old pair without a live destination.
+note. Its live bookmark should fail. Alice's two comparison bookmarks should
+still show the saved pairs without a live destination. See the
+[inspection reference](INSPECTION.md) for access rules and filters.
 
 ### Individual credentials
 
