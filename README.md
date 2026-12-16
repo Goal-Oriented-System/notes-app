@@ -4,7 +4,10 @@ BeeDesk is a local Django host for [Notes](NOTES.md) and GoOSe.
 One login opens workspace navigation, searchable documents and project lists.
 Use **Notes → New note** in your personal workspace or an authorized shared
 project. Edit the document or individual sections, manage labels and
-confirm deletions. Shared history navigation follows in B11.
+confirm deletions. Use **History** beside the version to inspect changes.
+From **GoOSe**, open a project and follow a session to the same document.
+See the [unseeded inspection walkthrough](INSPECTION.md) for worker setup,
+access checks and the cross-repository test map.
 
 ## Local setup
 
@@ -143,6 +146,8 @@ Chromium in a test environment and run `python tests/browser.py` for workspace a
 and `python tests/document_browser.py` for phone-width document editing,
 a competing bot revision and persistence across restarts. Run
 `python tests/editor_browser.py` for cross-tab draft retention and native
-form submission of worker-authored text. Each uses
+form submission of worker-authored text. Run
+`python tests/inspection_browser.py` for an unseeded worker interruption,
+handoff, stale save, inspection and correction. Each uses
 an isolated copy and a loopback server. Set HOST_PYTHON to the host virtual
 environment's Python if the browser driver runs in a separate environment.

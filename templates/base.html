@@ -15,13 +15,13 @@
 <a href="{% url 'home' %}">All workspaces</a></div></details>
 {% if current %}
 {% if routine %}<a href="{% url 'desk-notes' current.key %}" {% if section == 'notes' or section == 'labels' %}aria-current="page"{% endif %}>Notes</a>{% endif %}
-{% if projects %}<a href="{% url 'desk-projects' current.key %}" {% if section == 'projects' %}aria-current="page"{% endif %}>GoOSe</a>{% endif %}
+{% if projects %}<a href="{% url 'desk-projects' current.key %}" {% if section == 'projects' or section == 'history' %}aria-current="page"{% endif %}>GoOSe</a>{% endif %}
 {% endif %}
 <details class="account"><summary>{{ user.username }}</summary><div class="menu">
 <form action="{{ sign_out.url }}" method="post">{% include 'binding.html' with action=sign_out %}<button>Sign out</button></form>
 </div></details>
 {% endif %}
 </nav></header>
-<main>{% block content %}{% endblock %}</main>
+{% block main %}<main>{% block content %}{% endblock %}</main>{% endblock %}
 <script src="{% static 'login-state.js' %}"></script>
 </body></html>
