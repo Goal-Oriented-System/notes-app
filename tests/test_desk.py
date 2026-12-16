@@ -12,9 +12,10 @@ from django.urls import reverse
 
 from api.graph import write_node
 from api.models import BotIdentity, Organization, Project, WorkspaceDefault, WorkSession
-from api.workspaces import create_shared, setup_workspace, workspaces
+from api.workspaces import create_shared, invite, join, revoke, setup_workspace, workspaces
 from apps.desk.accounts import register
-from .workspace_data import make_note
+from apps.notes.services import apply
+from .workspace_data import make_note, start_note
 
 User = get_user_model()
 
@@ -132,6 +133,76 @@ class DeskTests(TestCase):
         self.assertEqual(guest.get(notes).status_code, 404)
         self.assertEqual(self.post(grant).status_code, 404)
 
+    def test_resume_rechecks_every_destination_and_control(self):
+        org = self.shared().context['current']
+        workspace = reverse('workspace', args=[org.key])
+        note = make_note(org)
+        project = org.workspacedefault.project
+        detail = reverse('desk-note', args=[org.key, project.pk, note])
+        personal = reverse('workspace', args=[workspaces(self.b).get().key])
+        guest = Client()
+        guest.force_login(self.b)
+
+        def proof(client, url):
+            check = client.get(url).context['login_check']
+            self.assertEqual(check['url'], url)
+            return dict(HTTP_X_DESK_PAGE=check['binding'], HTTP_X_DESK_STAMP=check['stamp'])
+
+        def admit():
+            join(self.b, org.pk, invite(self.a, org.pk, self.b).pk)
+            return self.client.get(workspace).context['people'][0][2]
+
+        grant = admit()
+        controls = proof(self.client, workspace)
+        self.assertEqual(self.client.head(workspace, **controls).status_code, 204)
+        self.assertEqual(self.post(grant).status_code, 302)
+        self.assertEqual(self.client.head(workspace, **controls).status_code, 409)
+        urls = ['/', personal, workspace, reverse('desk-projects', args=[org.key]),
+                reverse('desk-notes', args=[org.key]), detail]
+        proofs = [proof(guest, url) for url in urls]
+
+        def verify(phase, statuses):
+            for url, headers, status in zip(urls, proofs, statuses, strict=True):
+                with self.subTest(phase=phase, url=url):
+                    response = guest.head(url, **headers)
+                    self.assertEqual(response.status_code, status)
+                    self.assertEqual(response.content, b'')
+                    self.assertIn('no-store', response['Cache-Control'])
+
+        verify('current', [204] * 6)
+        for i, j in product(range(6), repeat=2):
+            if i != j:
+                with self.subTest(source=i, target=j):
+                    self.assertEqual(guest.head(urls[j], **proofs[i]).status_code, 403)
+        revoke(self.a, org.pk, self.b)
+        verify('removed', [409, 409, 404, 404, 404, 404])
+        grant = admit()
+        verify('rejoined without grant', [204, 204, 409, 409, 404, 404])
+        self.assertEqual(self.post(grant).status_code, 302)
+        verify('restored', [204] * 6)
+        write_node(self.a, project, 'routine', deleted=True)
+        verify('default gone', [204, 204, 409, 409, 404, 404])
+
+    def test_note_proof_expires_on_edit_and_delete(self):
+        org = self.shared().context['current']
+        actor, session, item = start_note(org)
+        pid = org.workspacedefault.project_id
+        detail = reverse('desk-note', args=[org.key, pid, item])
+        listing = reverse('desk-notes', args=[org.key])
+        for version, (action, fields) in enumerate((
+            ('edit_note', {'body': 'Replacement'}), ('delete_note', {}),
+        ), 1):
+            pages = [self.client.get(url).context['login_check'] for url in (listing, detail)]
+            apply(actor, pid, session.pk, action, dict(fields, version=version), key=action, note_id=item)
+            for page in pages:
+                with self.subTest(action=action, url=page['url']):
+                    result = self.client.head(page['url'], HTTP_X_DESK_PAGE=page['binding'],
+                                              HTTP_X_DESK_STAMP=page['stamp'])
+                    deleted = action == 'delete_note' and page['url'] == detail
+                    self.assertEqual(result.status_code, 404 if deleted else 409)
+                    self.assertNotContains(self.client.get(page['url']), 'Confidential Design',
+                                           status_code=404 if deleted else 200)
+
     def test_mixed_credentials_csrf_stale_forms_and_redirects(self):
         page = self.client.get('/')
         action = page.context['create']
@@ -174,7 +245,7 @@ class PageProofTests(TestCase):
         self.client.force_login(a)
         check = self.client.get('/').context['login_check']
         url = check['url']
-        headers = {'HTTP_X_DESK_PAGE': check['binding']}
+        headers = {'HTTP_X_DESK_PAGE': check['binding'], 'HTTP_X_DESK_STAMP': check['stamp']}
         self.assertEqual(self.client.head(url, **headers).status_code, 204)
         self.assertEqual(self.client.head(url).status_code, 403)
         self.assertEqual(self.client.head(url, HTTP_AUTHORIZATION='Bearer no', **headers).status_code, 403)
@@ -184,5 +255,5 @@ class PageProofTests(TestCase):
                 if user:
                     self.client.force_login(user)
                 response = self.client.head(url, **headers)
-                self.assertEqual(response.status_code, 403)
+                self.assertEqual(response.status_code, 403 if user else 302)
                 self.assertEqual(response.content, b'')
