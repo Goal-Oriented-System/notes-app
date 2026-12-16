@@ -58,6 +58,8 @@ All setup commands are CSRF-protected POSTs bound to login, user and route.
 The host locks the current database login and account and uses trusted Django
 setup services. Read actors and project forms never administer organizations.
 GET navigation and login do not start work sessions. Responses are uncached.
+Tab titles stay generic even while a page is suspended. Workspace, note and
+label names belong in the authorized page body.
 Sign out from the account menu. Protected tabs hide on suspension and recheck
 the current login and page permissions before redisplay. A storage signal carries only a random nonce.
 Visible tabs compare it locally each second to catch missed notifications.

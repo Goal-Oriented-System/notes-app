@@ -67,6 +67,8 @@ def journey(browser, base, password, seed_notes):
     assert other.goto(shared[0] + 'notes/').status == 200
 
     disclosures = []
+    # Capture immediately, without focusing, resuming or waiting for a redirect.
+    background_titles = {}
 
     def freeze(path, forbidden, context=guest):
         page = context.new_page()
@@ -102,6 +104,9 @@ def journey(browser, base, password, seed_notes):
     personal_guest = freeze(personal_link.get_attribute('href'), 'North')
     north.get_by_role('button', name='Remove member').click()
     expect(north.get_by_role('button', name='Remove member')).to_have_count(0)
+    for name, page in [('removed', protected[0]), ('list', listing), ('owner', controls),
+                       ('personal', personal_guest)]:
+        background_titles[name] = page.title()
     denied = resume(protected[0])
     expect(denied.get_by_text('Confidential North')).to_have_count(0)
     expect(denied.get_by_text('Page unavailable.')).to_be_visible()
@@ -116,6 +121,7 @@ def journey(browser, base, password, seed_notes):
     other.goto('/')
     other.get_by_role('button', name='Accept invitation').click()
     expect(other.get_by_text('No projects available.', exact=False)).to_be_visible()
+    background_titles['rejoined without grant'] = protected[1].title()
     expect(resume(protected[1]).get_by_text('Confidential North')).to_have_count(0)
     expect(protected[1].get_by_text('Page unavailable.')).to_be_visible()
     assert other.goto(note_url).status == 404
@@ -143,6 +149,7 @@ def journey(browser, base, password, seed_notes):
     tab.locator('.account summary').click()
     tab.get_by_role('button', name='Sign out').click()
     expect(tab.get_by_role('heading', name='Sign in')).to_be_visible()
+    background_titles['signed out'] = private[1].title()
     private[0].bring_to_front()
     expect(private[0].get_by_text('Confidential North')).not_to_be_visible()
     expect(private[0].get_by_role('heading', name='Sign in')).to_be_visible()
@@ -151,12 +158,14 @@ def journey(browser, base, password, seed_notes):
     tab.go_back()
     expect(tab.get_by_role('heading', name='Sign in')).to_be_visible()
     login(tab, 'bob')
+    background_titles['changed account'] = private[1].title()
     resume(private[1])
     expect(private[1].get_by_text('Confidential South')).not_to_be_visible()
     expect(private[1].get_by_text('Confidential South')).to_have_count(0)
     expect(private[1].get_by_role('heading', name='Sign in').or_(
         private[1].get_by_role('heading', name='Workspaces', exact=True))).to_be_visible()
     assert north.goto(shared[0]).status == 404
+    assert set(background_titles.values()) == {'Workspaces · BeeDesk'}, background_titles
     owner.close()
     guest.close()
 
