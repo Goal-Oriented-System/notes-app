@@ -45,7 +45,7 @@
 {% if editable %}<a class="primary" href="{% url 'documents:create_note' current.key routine.pk %}">+ New note</a>{% endif %}
 </div></div>
 <form role="search" method="get" class="line find">
-<input type="search" aria-label="Search notes" placeholder="Search notes, sections and labels" name="q" maxlength="200" value="{{ query }}">
+<input type="search" aria-label="Search notes" placeholder="Search notes" name="q" maxlength="200" value="{{ query }}">
 <button>Search</button>{% if query %}<a href="{{ index }}">Clear</a>{% endif %}
 </form>
 {% if notes %}
