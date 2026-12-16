@@ -3,9 +3,13 @@
 from uuid import UUID
 
 from django.conf import settings
+from django.db.models import Q
 from django.urls import reverse
 
-from api.access import require_access
+from api.access import AccessDenied, require_access, require_history
+from api.models import WorkspaceDefault
+from work_history.history import operation_detail
+from work_history.inspection import Comparison, Destination
 from work_history.operations import OperationError
 
 from .models import Label, Note, NoteSection, Revision
@@ -24,14 +28,28 @@ ROOTS = {NOTE, LABEL}
 REVISION = Revision
 
 
+def hidden(actor, project):
+    """Synthetic history-only restrictions on typed objects, in this project."""
+    rules = getattr(settings, 'NOTES_HISTORY_HIDDEN', {})
+    return {(model, str(pk)) for user in (actor.principal, actor.sponsor) if user
+            for model, pk in rules.get((user.pk, project.pk), ())}
+
+
 def complete(actor, project, operation):
-    # The same project policy covers every field, including unchanged values.
-    return True
+    # A receipt includes unchanged children. Checking changed rows alone would
+    # expose them, and a reason could identify any of the hidden siblings.
+    denied = hidden(actor, project)
+    if not denied:
+        return True
+    revision = operation.revision
+    return all(denied.isdisjoint(_values(side)) for side in (revision.before, revision.after))
 
 
 def authorize(actor, project):
-    # Notes history, including tombstones, requires both view and change grants.
-    require_access(actor, project, write=True)
+    if getattr(settings, 'NOTES_HISTORY_AUDITORS', False):
+        require_history(actor, project)
+    else:
+        require_access(actor, project, write=True)
 
 
 def masked(actor):
@@ -40,10 +58,29 @@ def masked(actor):
 
 
 def visible(actor, project, operations, changes):
-    return (
-        operations.filter(action__in=ACTIONS),
-        changes.filter(root_model__in=[NOTE, LABEL], object_model__in=RESOURCES.values()),
-    )
+    operations = operations.filter(action__in=ACTIONS)
+    changes = changes.filter(root_model__in=ROOTS, object_model__in=RESOURCES.values())
+    for model, pk in hidden(actor, project):
+        changes = changes.exclude(Q(root_model=model, root_id=pk) | Q(object_model=model, object_id=pk))
+        if model in ROOTS:
+            # Include no-ops in the root restriction even without a Change.
+            actions = {a for a in ACTIONS if a.endswith('_label') == (model == LABEL)}
+            operations = operations.exclude(action__in=actions, revision__before__id=pk)
+    return operations, changes
+
+
+def attach_links(actor, project, resource, records):
+    try:
+        require_history(actor, project)
+        authorize(actor, project)
+    except AccessDenied:
+        return
+    denied = hidden(actor, project)
+    for record in records:
+        if (RESOURCES[resource], record['id']) not in denied:
+            record['history_url'] = reverse('audit:object', args=[
+                project.organization.key, project.pk, resource, record['id'],
+            ])
 
 
 def match(changes, resource, object_id):
@@ -106,3 +143,51 @@ def details(project, page):
                 object_url=links.get((row.object_model, row.object_id)),
             )
     return result
+
+
+def _text(value):
+    if value is None:
+        return None
+    if 'name' in value:
+        version = f" · v{value['version']}" if 'version' in value else ''
+        return f"Saved label{version}: {value['name']}"
+    return '\n'.join(value.values())
+
+
+def inspect_changes(actor, project, operations):
+    """Only called with disclosed events. Compare snapshots, never live text."""
+    routes = dict(key=project.organization.key, pid=project.pk)
+    resources = {model: resource for resource, model in RESOURCES.items()}
+    current = {}
+    if WorkspaceDefault.objects.filter(project=project, organization=project.organization).exists():
+        events = [row for op in operations for row in op.events]
+        for model, pk in live_links(project, events):
+            if model == NOTE:
+                current[model, pk] = Destination('desk-note', dict(routes, note_id=pk))
+            else:
+                current[model, pk] = Destination('desk-label', dict(routes, label_id=pk))
+    revisions = {r.operation_id: r for r in Revision.objects.filter(operation__in=operations)}
+    comparisons = {}
+    for op in operations:
+        revision = revisions[op.pk]
+        before, after = _values(revision.before), _values(revision.after)
+        for row in op.events:
+            key = row.object_model, str(row.object_id)
+            comparisons[row.pk] = Comparison(
+                resources[row.object_model], _text(before.get(key)), _text(after.get(key)),
+                current.get((row.root_model, row.root_id)),
+                Destination('desk-saved', dict(routes, operation_id=op.pk, change_id=row.pk)),
+            )
+    return comparisons
+
+
+def saved(actor, project, operation_id, change_id):
+    """Authorize the exact event and whole receipt before reading either side."""
+    op = operation_detail(actor, project.pk, operation_id, change_id=change_id)
+    event, = op['changes']
+    if not event['detail'] or op['action'] not in ACTIONS:
+        raise AccessDenied()
+    revision = Revision.objects.get(pk=event['detail']['revision_id'], operation_id=operation_id,
+                                    operation__project=project)
+    return dict(operation_id=operation_id, change_id=change_id,
+                versions=[('Before', revision.before), ('After', revision.after)])

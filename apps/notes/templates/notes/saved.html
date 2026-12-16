@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% block title %}Saved versions{% endblock %}
+{% block content %}
+<a class="back" href="{% url 'audit:operation' current.key project.pk operation_id %}">← Operation #{{ operation_id }}</a>
+<h1>Saved versions</h1>
+<p>Change #{{ change_id }} · {{ project.title }} · Names and values as recorded at the time.</p>
+{% for side, record in versions %}
+<h2>{{ side }}</h2>
+{% if record %}
+<article class="paper">
+<small>Version {{ record.version }} · {{ record.id }}</small>
+{% if record.title != None %}
+<h2>{{ record.title }}</h2>
+{% for label in record.labels %}<span class="chip">Saved label · v{{ label.version }} · {{ label.name }}</span>{% endfor %}
+<div class="prose">{{ record.body }}</div>
+{% for part in record.sections %}
+<section class="part"><small>Section {{ forloop.counter }} · {{ part.id }}</small>
+<div class="prose">{{ part.body }}</div></section>
+{% endfor %}
+{% else %}<h2>Saved label · {{ record.name }}</h2>{% endif %}
+</article>
+{% else %}<p>No record on this side of the change.</p>{% endif %}
+{% endfor %}
+{% endblock %}

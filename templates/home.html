@@ -34,7 +34,7 @@
 {% endif %}
 {% elif section == 'projects' %}
 <h1>GoOSe projects</h1>
-{% for project in projects %}<div class="row"><strong>{{ project.title }}</strong><small>Revision {{ project.head_rev }}</small></div>{% endfor %}
+{% for project in projects %}<a class="row" href="{% url 'audit:project' current.key project.pk %}"><strong>{{ project.title }}</strong><small>Revision {{ project.head_rev }}</small></a>{% endfor %}
 {% else %}
 {% include "notes/documents.html" %}
 {% endif %}

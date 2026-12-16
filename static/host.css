@@ -69,3 +69,28 @@ fieldset label { padding:.45rem }
   .bar, .line { gap:.75rem }
   .entry { padding:1rem 0 }
 }
+
+/* The installed history panel is denser than a document. */
+.audit main { width:min(76rem,94%); margin:2rem auto; font-size:.94rem }
+.audit nav { padding:.5rem 0; border-bottom:1px solid #cfdcd4; gap:.7rem }
+.audit a, .audit summary { color:#106051; text-decoration:underline }
+.audit h1 { font-size:1.8rem; margin:1rem 0 }
+.audit h2 { margin:1.5rem 0 .45rem; font-size:1.15rem }
+.audit p { margin:.4rem 0 }
+.audit .text { white-space:pre-wrap; color:#213b37 }
+.audit table, .audit section, .audit form { background:white; border:1px solid #cfdcd4; margin:.8rem 0 }
+.audit form, .audit section { padding:1rem }
+.audit form { display:flex; gap:.7rem; flex-wrap:wrap; align-items:end }
+.audit label { min-width:0; flex:1 1 10rem; margin:0 }
+.audit input { display:block; width:100%; margin-top:.2rem; font-weight:400 }
+.audit table { border-collapse:collapse; table-layout:fixed; width:100% }
+.audit th, .audit td { text-align:left; vertical-align:top; padding:.8rem; border-bottom:1px solid #cfdcd4 }
+.audit th { background:#e6f3eb }
+.audit th:first-child { width:25% }
+.audit th:nth-child(2) { width:29% }
+.audit hr { border:0; border-top:1px solid #cfdcd4 }
+@media(max-width:700px) {
+  .audit thead { position:absolute; clip-path:inset(50%); width:1px; overflow:hidden }
+  .audit tr, .audit td, .audit tbody, .audit table { display:block }
+  .audit td:first-child { background:#e6f3eb }
+}
