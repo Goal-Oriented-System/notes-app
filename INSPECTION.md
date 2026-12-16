@@ -2,8 +2,8 @@
 
 Start with the [local setup](README.md#local-setup) on an empty synthetic
 installation. Use a single Django login for both apps. The host uses the
-[verified B09 wheel](README.md#dependency-and-rollback) at
-`b164386611cf9f18c294e5cc95bde517339b6d17`. No pilot installation, shared
+[verified B12 wheel](README.md#dependency-and-rollback) at
+`da180534b4c4f1b0e1b23c4229b1b12f6bf5fbd5`. No pilot installation, shared
 source directory, seed command or browser API client is needed.
 
 1. Open a note, then **History** beside its version. Each section and the
@@ -82,8 +82,12 @@ operation = worker(origin, project, "second", recover)
    worker's outstanding credentials from the trusted shell before continuing.
 
 4. Submit the old human form. Confirm a visible conflict and retained draft,
-   inspect the current note and follow both routes above. Open a fresh
-   correction and save. The failed draft is observable at conflict time.
+   inspect the current note and follow both routes above. Use **Edit section**
+   to replace the worker’s draft with **June (year unknown)** and give a
+   reason. Inspect both writers in **Section history**. Check a separate
+   parent text edit with **Make a correction** as described in the
+   [walkthrough](WALKTHROUGH.md#correct-the-date-and-check-both-edits).
+   The failed draft is observable at conflict time.
    It leaves no committed operation or persistent copy of the failed POST.
    Delete the note and follow the earlier comparison bookmark again.
 5. As Bob, verify the explicit view and history grants permit inspection
@@ -140,7 +144,7 @@ login events. See [tab limits](README.md#accounts-and-navigation).
 | Preview overflow and section deletion across pages | Shared preview, cursor and lookahead tests | Twelve-change deletion, scoped child cursor and revocation |
 | Real login and two-way navigation | Neutral `browser_tests/inspect_walk.py` | `tests/browser.py`, `document_browser.py`, `editor_browser.py` and `inspection_browser.py` with disposable operator helpers |
 
-B12 can verify its standalone removal without fetching this host. Repeat
-the downstream checks on a fresh B13 pin after B12 merges. No schema or
+The [product walkthrough](WALKTHROUGH.md) includes direct access checks,
+a temporary historical mask and a separate optional seed. No schema or
 data conversion here. Roll back by restoring the previous host checkout
 and its matching wheel. Preserve the evidence database.

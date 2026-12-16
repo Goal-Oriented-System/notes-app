@@ -1,5 +1,6 @@
 """Exercise real login bindings, automatic admission and Notes transactions."""
 from concurrent.futures import ThreadPoolExecutor
+from itertools import product
 from threading import Barrier, Event
 from unittest.mock import patch
 
@@ -110,6 +111,52 @@ class DocumentTests(Documents, TestCase):
         self.clock(2, 11)
         self.assertEqual(WorkSession.objects.get().principal, self.user)
         self.assertEqual(Operation.objects.get(action='notes.edit_note').reason, 'First draft')
+
+    def test_reason_is_not_a_change_and_edits_identify_their_actual_target(self):
+        note = self.create()
+        self.save('add_section', note.pk, body='June <draft>')
+        self.save('add_section', note.pk, body='Other section')
+        note.refresh_from_db()
+        self.save('create_label', name='Dates')
+        label = Label.objects.get()
+
+        def check(target, kind, action, *args, **fields):
+            root = label if action == 'rename_label' else note
+            version = root.version
+            count = Operation.objects.count()
+            self.save(action, *args, **fields)  # Includes an identical retry.
+            self.assertEqual(Operation.objects.count(), count + 1)
+            op = Operation.objects.latest('pk')
+            self.assertEqual((op.action, op.reason, op.principal), ('notes.' + action, fields['reason'], self.user))
+            root.refresh_from_db()
+            self.assertEqual(root.version, version + bool(kind))
+            self.assertEqual((op.revision.before['version'], op.revision.after['version']), (version, root.version))
+            self.assertEqual(list(op.changes.values_list('object_model', 'object_id', 'kind')),
+                             [(target._meta.label_lower, target.pk, kind)] if kind else [])
+            if not kind:
+                self.assertEqual(op.revision.before, op.revision.after)
+
+        for reason in ('', '   ', 'Year is unresolved.'):
+            for correction, title, body in product((False, True), repeat=3):
+                with self.subTest(reason=reason, correction=correction, title=title, body=body):
+                    check(note, 'update' if title or body else None, 'edit_note', note.pk,
+                          title=note.title + '!' * title, body=note.body + '!' * body,
+                          correction=correction, reason=reason)
+            for section in note.sections.order_by('pk'):
+                for edit in (False, True):
+                    with self.subTest(reason=reason, section=section.pk, edit=edit):
+                        value = section.body + '!' * edit
+                        check(section, 'update' if edit else None, 'edit_section', note.pk, section.pk,
+                              body=value, reason=reason)
+                        section.refresh_from_db()
+                        self.assertEqual(section.body, value)
+            for edit in (False, True):
+                with self.subTest(reason=reason, rename=edit):
+                    check(label, 'update' if edit else None, 'rename_label', label.pk,
+                          name=label.name + '!' * edit, reason=reason)
+            for selected, kind in ((True, 'add'), (True, None), (False, 'remove'), (False, None)):
+                with self.subTest(reason=reason, selected=selected, kind=kind):
+                    check(label, kind, 'membership', note.pk, label_ids=[label.pk] if selected else [], reason=reason)
 
     def test_search_paging_scope_and_read_only(self):
         other = self.shared()
