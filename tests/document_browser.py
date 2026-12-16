@@ -128,6 +128,14 @@ def journey(page, base, password, bot):
     expect(page.get_by_role('alert')).to_contain_text('document changed')
     expect(page.locator('#id_body')).to_have_value('Unsaved draft')
     fits(page)
+    with page.expect_popup() as popup:
+        link('Compare the current note')
+    comparison = popup.value
+    expect(comparison.get_by_text('Bot revision')).to_be_visible()
+    expect(comparison.get_by_text('Written here')).to_be_visible()
+    comparison.close()
+    page.bring_to_front()
+    expect(page.locator('#id_body')).to_have_value('Unsaved draft')
     link('Cancel')
     expect(page.get_by_text('Bot revision')).to_be_visible()
     link('Make a correction')

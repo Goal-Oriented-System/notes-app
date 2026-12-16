@@ -4,7 +4,9 @@
 <h1>{% if correction %}Make a correction{% else %}{{ title }}{% endif %}</h1>
 {% if form %}
 {% if message %}<div role="alert">{{ message }}
-{% if conflict %}<p>Keep this tab open to copy your draft. <a href="{{ request.get_full_path }}" target="_blank" rel="noopener">Reload in a new tab</a> to compare and reconcile.</p>{% endif %}
+{% if conflict %}<p>Keep this draft open.
+{% if initial.title %}<a href="{{ back }}" target="_blank" rel="noopener">Compare the current note</a> including sections, or {% endif %}
+<a href="{{ request.get_full_path }}" target="_blank" rel="noopener">Reload in a new tab</a> to reconcile.</p>{% endif %}
 </div>{% endif %}
 {% if deleting %}<p>Confirm deletion of <strong>{% if action == 'delete_section' %}this section from {{ initial.title }}{% else %}{% firstof initial.title initial.name %}{% endif %}</strong>.</p>
 {% if action == 'delete_section' %}<blockquote>{{ initial.body }}</blockquote>{% endif %}{% endif %}
