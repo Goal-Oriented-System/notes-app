@@ -262,6 +262,25 @@ def apply(actor, project_id, session_id, action, data, *, key, **targets):
     return _apply(actor, project_id, tracked_write, session_id, action, data, key, targets)
 
 
+def browser_text(value):
+    """The text a native textarea can distinguish, before form encoding."""
+    return value.replace('\r\n', '\n').replace('\r', '\n')
+
+
+def _preserve_originals(action, data, ids, before):
+    # Only for a fresh browser mutation, after locking and checking the
+    # submitted version. Do not change the command fingerprint on replay.
+    if action == 'edit_section':
+        before = next((part for part in before['sections'] if part['id'] == str(ids['section_id'])), None)
+    if action not in ('edit_section', 'edit_note', 'rename_label') or not before:
+        return data
+    values = data.copy()
+    for field in ('title', 'name', 'body'):
+        if field in data and data[field] == browser_text(before[field]):
+            values[field] = before[field]
+    return values
+
+
 def apply_human(actor, project_id, assignment, action, data, *, key, **targets):
     """Only a bound browser writer can enter automatic admission."""
     return _apply(actor, project_id, human_write, assignment, action, data, key, targets)
@@ -298,6 +317,8 @@ def _apply(actor, project_id, admit, context, action, data, key, targets):
             raise NoteError('stale_version', 409)
         model = Label if label or action == 'create_label' else Note
         before = _note(note) if note else _label(label) if label else None
+        if admit is human_write:
+            data = _preserve_originals(action, data, ids, before)
         with _service_writes():
             after = _mutate(project, note, label, labels, action, data, ids)
         record_changes(operation, model, before, after)

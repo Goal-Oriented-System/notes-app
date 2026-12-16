@@ -15,11 +15,10 @@ from api.access import AccessDenied, require_access
 from api.browser import browser_actor, browser_write, form_binding
 from api.models import WorkspaceDefault
 from api.sessions import SessionError
-from api.workspaces import workspaces
 from apps.desk.views import binding, post, private_page
 from work_history.automatic import assignment
 from work_history.operations import OperationError
-from .services import NoteError, apply_human, read
+from .services import NoteError, apply_human, browser_text, read
 
 TITLES = {
     'create_note': 'New note', 'edit_note': 'Edit note', 'delete_note': 'Delete note',
@@ -36,16 +35,26 @@ CONFLICTS = {
 }
 
 
+class DocumentText(forms.CharField):
+    """Normalize the wire format before applying Unicode length limits."""
+    def __init__(self, *, rows=2, **kwargs):
+        super().__init__(strip=False, widget=forms.Textarea(attrs={'rows': rows}), **kwargs)
+        # HTML maxlength counts UTF-16 units. The command counts code points.
+        self.widget.attrs.pop('maxlength', None)
+
+    def to_python(self, value):
+        return browser_text(super().to_python(value))
+
+
 class EditForm(forms.Form):
     def __init__(self, action, *args, labels=(), **kwargs):
         super().__init__(*args, **kwargs)
         if action in ('create_note', 'edit_note'):
-            self.fields['title'] = forms.CharField(max_length=200, strip=False)
+            self.fields['title'] = DocumentText(max_length=200)
         if action in ('create_note', 'edit_note', 'add_section', 'edit_section'):
-            self.fields['body'] = forms.CharField(
-                label='Text', strip=False, required=False, widget=forms.Textarea(attrs={'rows': 10}))
+            self.fields['body'] = DocumentText(label='Text', required=False, rows=10)
         if action in ('create_label', 'rename_label'):
-            self.fields['name'] = forms.CharField(label='Label name', max_length=120, strip=False)
+            self.fields['name'] = DocumentText(label='Label name', max_length=120)
         if action == 'membership':
             # Collect the UUID list even if an old option no longer exists.
             # The shared service validates IDs, rejects duplicates and locks
@@ -58,11 +67,9 @@ class EditForm(forms.Form):
 
     def clean(self):
         data = super().clean()
-        for key in ('title', 'name', 'body'):
-            if key in data:
-                data[key] = data[key].replace('\r\n', '\n')
-                if not data[key].strip() and key != 'body':
-                    self.add_error(key, 'Enter a name with visible text.')
+        for key in ('title', 'name'):
+            if key in data and not data[key].strip():
+                self.add_error(key, 'Enter a name with visible text.')
         return data
 
 
@@ -119,8 +126,10 @@ def display(request, actor, key, pid, action, ids, *, fields=None, error=None):
     message = CONFLICTS.get(error, 'Check the fields below and try again.') if error else ''
     # Keep the access check stable as another writer advances a version. A
     # draft must reach the stale-edit check, never auto-reload with a new basis.
+    # Never embed an unrelated workspace name here. Changing membership
+    # elsewhere must not invalidate the page proof and discard this form.
     context = dict(current=item.organization, routine=item.project, projects=True, section='notes',
-                   spaces=list(workspaces(request.user)), sign_out=post(request, 'logout'),
+                   spaces=(item.organization,), sign_out=post(request, 'logout'),
                    title=TITLES[action], correction=correction, action=action,
                    back=destination(key, pid, 'edit_note' if action == 'delete_note' else action,
                                     ids.get('note_id')))
