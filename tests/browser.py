@@ -16,7 +16,7 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def journey(browser, base, password):
+def journey(browser, base, password, seed_notes):
     owner = browser.new_context(base_url=base)
     guest = browser.new_context(base_url=base)
 
@@ -68,15 +68,38 @@ def journey(browser, base, password):
     expect(north.get_by_role('button', name='Remove member')).to_have_count(0)
     assert other.reload().status == 404
 
+    seed_notes()
+    private = []
+    for index, name in enumerate(('North', 'South')):
+        document = owner.new_page()
+        if index:
+            # Simulate a suspended document missing every cross-tab notification.
+            document.add_init_script("window.addEventListener('storage', e => e.stopImmediatePropagation())")
+        document.goto(shared[index] + 'notes/')
+        document.get_by_role('link', name='Private ' + name).click()
+        expect(document.get_by_text('Confidential ' + name)).to_be_visible()
+        private.append(document)
+    suspended = owner.new_cdp_session(private[1])
+    suspended.send('Page.setWebLifecycleState', {'state': 'frozen'})
+    tab.bring_to_front()
     assert owner.request.post('/logout/').status == 403
     tab.locator('.account summary').click()
     tab.get_by_role('button', name='Sign out').click()
     expect(tab.get_by_role('heading', name='Sign in')).to_be_visible()
-    personal.reload()
+    private[0].bring_to_front()
+    expect(private[0].get_by_text('Confidential North')).not_to_be_visible()
+    expect(private[0].get_by_role('heading', name='Sign in')).to_be_visible()
+    personal.bring_to_front()
     expect(personal.get_by_role('heading', name='Sign in')).to_be_visible()
     tab.go_back()
     expect(tab.get_by_role('heading', name='Sign in')).to_be_visible()
     login(tab, 'bob')
+    suspended.send('Page.setWebLifecycleState', {'state': 'active'})
+    private[1].bring_to_front()
+    expect(private[1].get_by_text('Confidential South')).not_to_be_visible()
+    expect(private[1].get_by_text('Confidential South')).to_have_count(0)
+    expect(private[1].get_by_role('heading', name='Sign in').or_(
+        private[1].get_by_role('heading', name='Workspaces', exact=True))).to_be_visible()
     assert north.goto(shared[0]).status == 404
     owner.close()
     guest.close()
@@ -108,7 +131,11 @@ def exercise(directory):
                 time.sleep(.2)
         with sync_playwright() as p:
             browser = p.chromium.launch(executable_path=shutil.which('chromium'))
-            journey(browser, base, password)
+            def seed_notes():
+                source = (ROOT / 'tests/workspace_data.py').read_text()
+                subprocess.run(cmd + ['shell', '-c', "exec(" + repr(source) + ", {'__name__':'__main__'})"],
+                               cwd=directory, check=True)
+            journey(browser, base, password, seed_notes)
             browser.close()
     finally:
         server.terminate()

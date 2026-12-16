@@ -5,6 +5,7 @@ from apps.desk import views
 urlpatterns = [
     path('', views.page, name='home'),
     path('login/', views.SignIn.as_view(), name='login'),
+    path('accounts/current/', views.current_login, name='current-login'),
     path('logout/', views.sign_out, name='logout'),
     path('new/<uuid:nonce>/', views.create, name='create'),
     path('join/<uuid:invitation>/', views.accept, name='accept'),

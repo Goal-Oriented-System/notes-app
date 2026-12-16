@@ -9,7 +9,7 @@ from django.contrib.auth.views import LoginView
 from django.contrib.sessions.models import Session
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -173,6 +173,19 @@ def grant(request, user, key, membership_id, pid):
 
 
 @never_cache
+@require_safe
+def current_login(request):
+    """No data or redirects. A suspended page must prove the same active login."""
+    try:
+        browser_actor(request)
+    except AccessDenied:
+        return HttpResponse(status=403)
+    if not constant_time_compare(request.headers.get('X-Desk-Page', ''), binding(request, request.path)):
+        return HttpResponse(status=403)
+    return HttpResponse(status=204)
+
+
+@never_cache
 @login_required
 @require_safe
 def page(request, key=None, section='home', pid=None, note_id=None):
@@ -185,7 +198,7 @@ def page(request, key=None, section='home', pid=None, note_id=None):
 def show(request, actor, key, section, pid, note_id):
     spaces = list(workspaces(actor))
     org = next((o for o in spaces if o.key == key), None)
-    context = dict(spaces=spaces, current=org, section=section, sign_out=post(request, 'logout'))
+    context = dict(login_check=post(request, 'current-login'), spaces=spaces, current=org, section=section, sign_out=post(request, 'logout'))
     if key is None:
         context.update(create=post(request, 'create', uuid4()), invites=[
             (item.organization, post(request, 'accept', item.pk))

@@ -2,7 +2,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from unittest.mock import patch
-from uuid import uuid4
+from itertools import product
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command, CommandError
@@ -14,6 +14,7 @@ from api.graph import write_node
 from api.models import BotIdentity, Organization, Project, WorkspaceDefault, WorkSession
 from api.workspaces import create_shared, setup_workspace, workspaces
 from apps.desk.accounts import register
+from .workspace_data import make_note
 
 User = get_user_model()
 
@@ -73,7 +74,16 @@ class DeskTests(TestCase):
                 self.assertIn('no-store', response['Cache-Control'])
         self.assertEqual(list(Project.objects.values()), before)
         self.assertFalse(WorkSession.objects.exists())
-        self.assertEqual(self.client.get(reverse('desk-note', args=[two.key, project.pk, uuid4()])).status_code, 404)
+        ids = [make_note(space) for space in (one, two)]
+        for workspace, pid, item in product(range(2), repeat=3):
+            with self.subTest(workspace=workspace, project=pid, note=item):
+                org = (one, two)[workspace]
+                target = (one, two)[pid].workspacedefault.project_id
+                url = reverse('desk-note', args=[org.key, target, ids[item]])
+                if workspace == pid == item:
+                    self.assertContains(self.client.get(url), 'Confidential Design')
+                else:
+                    self.assertNotContains(self.client.get(url), 'Confidential Design', status_code=404)
         write_node(self.a, project, 'routine', deleted=True)
         self.assertEqual(self.client.get(reverse('desk-notes', args=[one.key])).status_code, 404)
         self.assertNotContains(self.client.get(reverse('workspace', args=[one.key])), 'Open notes')
@@ -156,3 +166,23 @@ class SetupTests(TransactionTestCase):
             futures = [pool.submit(setup) for _ in range(2)]
             self.assertEqual(len({f.result(timeout=20) for f in futures}), 1)
         self.assertEqual(Project.objects.count(), 1)
+
+
+class PageProofTests(TestCase):
+    def test_page_proof_requires_same_active_login(self):
+        a, b = (User.objects.create_user(name) for name in ('alice', 'bob'))
+        self.client.force_login(a)
+        check = self.client.get('/').context['login_check']
+        url = check['url']
+        headers = {'HTTP_X_DESK_PAGE': check['binding']}
+        self.assertEqual(self.client.head(url, **headers).status_code, 204)
+        self.assertEqual(self.client.head(url).status_code, 403)
+        self.assertEqual(self.client.head(url, HTTP_AUTHORIZATION='Bearer no', **headers).status_code, 403)
+        for user in (None, b, a):
+            with self.subTest(user=user):
+                self.client.logout()
+                if user:
+                    self.client.force_login(user)
+                response = self.client.head(url, **headers)
+                self.assertEqual(response.status_code, 403)
+                self.assertEqual(response.content, b'')
