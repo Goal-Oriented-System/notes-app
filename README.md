@@ -1,8 +1,8 @@
 # goose-example-app
 
-A note taking app and local Django host for BeeDesk. This first slice
-provides a landing page and the authenticated GoOSe project API. Notes
-models, browser sign-in and the editor follow in later slices.
+A local Django host for BeeDesk with a landing page, the GoOSe project API
+and [Notes](NOTES.md). Access to records and history
+requires an individual bearer. Browser login and editing follow later.
 
 ## Local setup
 
