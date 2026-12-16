@@ -23,13 +23,13 @@ from django.views.decorators.http import require_POST, require_safe
 
 from api.access import AccessDenied, active_memberships, permitted_projects, require_access
 from api.browser import browser_actor
-from api.graph import latest_node
 from api.models import Invitation, Organization, Team, TeamGrant, WorkspaceDefault
 from api.workspaces import create_shared, invite, join, revoke, setup_workspace, workspaces
 from work_history.operations import OperationError
 from apps.notes import history
 from apps.notes.services import NoteError, browse, read
 from .accounts import LoginForm, human
+from .navigation import default
 
 User = get_user_model()
 
@@ -146,15 +146,6 @@ def remove(request, user, key, membership_id=None, invitation=None):
         target = get_object_or_404(org.invitation_set, pk=invitation)
     revoke(user, org.pk, target.user)
     return redirect('workspace', key)
-
-
-def default(org, actor, *, write=False):
-    binding = WorkspaceDefault.objects.filter(
-        organization=org, project__organization=org,
-        project__in=permitted_projects(actor, write=write),
-    ).select_related('project').first()
-    if binding and latest_node(actor, binding.project, binding.goal_id):
-        return binding.project
 
 
 @command

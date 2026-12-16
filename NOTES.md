@@ -144,7 +144,7 @@ sponsorship, interrupted sessions, deletion, escaping and missing reasons.
 
 Use the [host checks](README.md#checks) on both databases. Standard discovery
 includes 58 Notes command and history tests, 15 host and workspace tests
-plus 23 document/editor and nine inspection tests. SQLite skips 14 locking cases.
+plus 23 document/editor and 14 inspection tests. SQLite skips 14 locking cases.
 PostgreSQL exercises all of them, including revocation during a lock wait.
 Run the separate selective-page benchmark with the disposable PostgreSQL
 settings from the host checks.

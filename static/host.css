@@ -94,3 +94,8 @@ fieldset label { padding:.45rem }
   .audit tr, .audit td, .audit tbody, .audit table { display:block }
   .audit td:first-child { background:#e6f3eb }
 }
+
+.saved .prose, .saved-value { white-space:break-spaces; overflow-wrap:anywhere }
+.saved-label { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; margin:.5rem 0 }
+.saved details { margin-top:1.2rem }
+.saved code { display:block; padding:.8rem; background:#f2f6f3; margin-top:.5rem }

@@ -11,6 +11,7 @@ from django.contrib.auth.models import Permission
 from django.core.management import call_command
 from django.utils import timezone
 
+from api.graph import write_node
 from api.identity import issue_credential
 from api.models import BotIdentity, Organization, Team, TeamGrant
 from api.workspaces import invite, join
@@ -122,6 +123,9 @@ def recover(request, base):
 def operate(origin, action):
     org = Organization.objects.get(name='North')
     project = org.workspacedefault.project
+    if action in ('remove goal', 'restore goal'):
+        write_node(org.owner, project, org.workspacedefault.goal_id, value='Updated plan',
+                   deleted=action == 'remove goal')
     if action == 'owner':
         return org.owner_id
     if action == 'start':
