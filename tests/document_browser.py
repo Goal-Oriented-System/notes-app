@@ -1,4 +1,5 @@
 """Human editing on a real, disposable Django server, including restarts."""
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -47,7 +48,58 @@ def fits(page):
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), page.url
 
 
-def journey(page, base, password, bot):
+def rejected_deletion(page, note_url, evidence):
+    intent = page.locator('[name=intent]').input_value()
+    page.locator('#id_reason').fill('Remove <Tasks>')
+    with page.expect_response(lambda r: r.request.method == 'POST') as result:
+        page.get_by_role('button', name='Confirm deletion').click()
+    assert result.value.status == 409
+    expect(page.get_by_role('alert')).to_contain_text('still linked')
+
+    other = page.context.new_page()
+    other.goto(note_url)
+    expect(other.locator('.chip')).to_have_text('Tasks')
+    expect(other.get_by_text('Version 2')).to_be_visible()
+    other.get_by_role('link', name='Choose labels').click()
+    other.get_by_label('Tasks').uncheck()
+    other.get_by_role('button', name='Save changes').click()
+    expect(other.get_by_text('Version 3')).to_be_visible()
+    other.close()
+    page.bring_to_front()
+    before = evidence()
+    assert before['labels'] == 1 and before['version'] == 3
+    posts = []
+
+    def observe(request):
+        if request.method == 'POST':
+            posts.append(request.url)
+
+    page.on('request', observe)
+    reason = page.locator('#id_reason')
+    expect(reason).to_have_value('Remove <Tasks>')
+    reason.press('Enter')
+    after = evidence()
+    page.remove_listener('request', observe)
+    assert not posts and after == before, (posts, before, after)
+    expect(page.locator('main form')).to_have_count(0)
+    with page.expect_popup() as popup:
+        page.get_by_role('link', name='Reload in a new tab').click()
+    fresh = popup.value
+    assert fresh.locator('[name=intent]').input_value() != intent
+    with fresh.expect_response(lambda r: r.request.method == 'POST') as result:
+        fresh.get_by_role('button', name='Confirm deletion').click()
+    expect(fresh.get_by_text('No labels yet.')).to_be_visible()
+    request = result.value.request
+    assert result.value.status == 302
+    replay = fresh.request.post(request.url, data=request.post_data_buffer, max_redirects=0,
+                                headers={'Content-Type': request.headers['content-type']})
+    assert replay.status == 302
+    assert evidence() == dict(before, labels=0, operations=before['operations'] + 1,
+                              changes=before['changes'] + 1, revisions=before['revisions'] + 1)
+    fresh.close()
+
+
+def journey(page, base, password, bot, evidence):
     def link(name):
         page.get_by_role('link', name=name, exact=True).click()
 
@@ -94,21 +146,7 @@ def journey(page, base, password, bot):
     page.get_by_label('Label name').fill('Tasks')
     button()
     link('Delete')
-    button('Confirm deletion')
-    expect(page.get_by_role('alert')).to_contain_text('still linked')
-    link('Cancel')
-    link('← Notes')
-    page.get_by_role('link', name='Private notebook').click()
-    expect(page.locator('.chip')).to_have_text('Tasks')
-    expect(page.get_by_text('Version 2')).to_be_visible()
-    link('Choose labels')
-    page.get_by_label('Tasks').uncheck()
-    button()
-    link('← Notes')
-    link('Labels')
-    link('Delete')
-    button('Confirm deletion')
-    expect(page.get_by_text('No labels yet.')).to_be_visible()
+    rejected_deletion(page, base + personal, evidence)
     page.goto(base)
     page.get_by_label('Organization name').fill('Notebook club')
     button('Create workspace')
@@ -152,10 +190,24 @@ def exercise(directory, browser):
     def worker():
         subprocess.run(cmd + ['shell', '-c', BOT], cwd=directory, check=True)
 
+    def evidence():
+        probe = """
+import json
+from apps.notes.models import Label, Note, Revision
+from work_history.models import Change, Operation
+note = Note.objects.get(title='Private notebook')
+print(json.dumps(dict(labels=Label.objects.count(), version=note.version, clock=note.project.head_rev,
+                      operations=Operation.objects.count(), revisions=Revision.objects.count(),
+                      changes=Change.objects.count())))
+"""
+        output = subprocess.check_output(cmd + ['shell', '-c', probe], cwd=directory, text=True)
+        return json.loads(output.splitlines()[-1])
+
     with runserver(directory, cmd) as base:
-        phone = browser.new_page(viewport={'width': 375, 'height': 812})
-        personal, shared = journey(phone, base, password, worker)
-        phone.close()
+        context = browser.new_context(viewport={'width': 375, 'height': 812})
+        phone = context.new_page()
+        personal, shared = journey(phone, base, password, worker, evidence)
+        context.close()
     for seeded in (False, True):
         if seeded:
             source = Path(__file__).with_name('workspace_data.py').read_text()

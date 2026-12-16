@@ -124,13 +124,18 @@ def display(request, actor, key, pid, action, ids, *, fields=None, error=None):
         fields['work_binding'] = form_binding(request, pid, scope(request, fields))
     form = EditForm(action, request.POST if request.method == 'POST' else None, initial=initial, labels=labels)
     message = CONFLICTS.get(error, 'Check the fields below and try again.') if error else ''
-    # The current checkboxes may represent only part of the submitted set.
-    # Never offer that projection as another replacement command, even on
-    # validation errors that precede the writer's live label lookup.
-    label_draft = action == 'membership' and form.is_bound
-    if label_draft:
-        form.fields['reason'].widget.attrs['readonly'] = True
-        form.fields['label_ids'].widget.attrs['disabled'] = True
+    status = 409 if error in CONFLICTS else 400 if error else 200
+    reconcile = status == 409
+    if action == 'membership' and status == 400:
+        # A reason error can precede label validation. Allow correction only
+        # when the current checkboxes can represent the entire submission.
+        selected = request.POST.getlist('label_ids')
+        available = {row['id'] for row in labels}
+        reconcile = not available or len(set(selected) & available) != len(selected)
+    if reconcile:
+        # Keep the bound draft for comparison without a submittable command.
+        for name, field in form.fields.items():
+            field.widget.attrs['disabled' if name == 'label_ids' else 'readonly'] = True
     # Keep the access check stable as another writer advances a version. A
     # draft must reach the stale-edit check, never auto-reload with a new basis.
     # Never embed an unrelated workspace name here. Changing membership
@@ -140,10 +145,9 @@ def display(request, actor, key, pid, action, ids, *, fields=None, error=None):
                    title=TITLES[action], correction=correction, action=action,
                    back=destination(key, pid, 'edit_note' if action == 'delete_note' else action,
                                     ids.get('note_id')))
-    status = 409 if error in CONFLICTS else 400 if error else 200
     return private_page(request, 'notes/editor.html', context, status=status, extra=dict(
-        form=form, fields=fields, message=message, initial=initial, conflict=status == 409,
-        deleting=action.startswith('delete_'), labels=labels, label_draft=label_draft))
+        form=form, fields=fields, message=message, initial=initial, reconcile=reconcile,
+        deleting=action.startswith('delete_'), labels=labels))
 
 
 def submit(request, key, pid, action, ids):

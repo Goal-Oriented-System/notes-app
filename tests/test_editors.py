@@ -6,6 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils.html import escape
 
+from api.graph import write_node
 from api.identity import authenticate_bearer, issue_credential
 from api.models import WorkSession
 from api.sessions import open_session
@@ -236,3 +237,118 @@ class LabelDrafts(Documents, TestCase):
         for submission in (saved, failed):
             self.assertNotContains(self.client.post(*submission), 'Keep', status_code=403)
         self.clock(3, 5)
+
+
+class Reconciliation(Documents, TestCase):
+    reason = 'Keep <draft> & "compare"'
+
+    def setUp(self):
+        super().setUp()
+        self.note = self.create()
+        self.save('add_section', self.note.pk, body='Original part')
+        self.section = NoteSection.objects.get()
+        self.save('create_label', name='Tasks')
+        self.label = Label.objects.get()
+
+    def submissions(self):
+        note, part, label = self.note.pk, self.section.pk, self.label.pk
+        for route, values in (
+            (('create_note',), dict(title='Title', body='Text')),
+            (('create_label',), dict(name='Topic')),
+            (('edit_note', note), dict(title='Edit', body='Draft')),
+            (('edit_note', note), dict(title='Fix', body='Correction', correction=True)),
+            (('delete_note', note), {}),
+            (('add_section', note), dict(body='New part')),
+            (('edit_section', note, part), dict(body='Replacement')),
+            (('delete_section', note, part), {}),
+            (('rename_label', label), dict(name='Changed')),
+            (('delete_label', label), {}),
+            (('membership', note), dict(label_ids=[label])),
+        ):
+            yield self.form(*route, **values, reason=self.reason)
+
+    def conflict(self, submission, message):
+        url, data = submission
+        response = self.client.post(url, data)
+        self.assertContains(response, message, status_code=409)
+        main = response.content.decode().split('<main>')[1].split('</main>')[0]
+        self.assertIn(escape(data['reason']), main)
+        self.assertIn('Reload in a new tab', main)
+        self.assertIn(f'href="{url}"', main)
+        if response.context['initial'].get('title'):
+            self.assertIn('Compare the current note', main)
+        for field in ('body', 'title', 'name'):
+            if field in data:
+                self.assertIn(escape(data[field]), main)
+        if data['version']:
+            self.assertIn('Based on version ' + data['version'], main)
+        # No implicit submission, command material or active confirmation.
+        for forbidden in ('<form', '<button', 'Confirm deletion', data['work_binding'], data['intent']):
+            self.assertNotIn(forbidden, main)
+        self.assertIn('readonly', main)
+        return response
+
+    def test_stale_assignment_all_editors(self):
+        forms = list(self.submissions())
+        write_node(self.user, self.project, 'routine', value='New instruction')
+        for submission in forms:
+            with self.subTest(url=submission[0]):
+                self.conflict(submission, 'assignment changed')
+        self.clock(3, 3)
+
+    def test_stale_versions_all_existing_targets(self):
+        forms = list(self.submissions())
+        self.save('edit_section', self.note.pk, self.section.pk, body='Concurrent')
+        self.save('rename_label', self.label.pk, name='Renamed')
+        for url, data in forms:
+            if data['version']:
+                with self.subTest(url=url):
+                    self.conflict((url, data), 'document changed')
+        self.clock(2, 5)
+
+    def test_changed_retry_then_exact_replay(self):
+        url, data = self.form('create_note', title='New', body='Original')
+        result = self.client.post(url, data)
+        self.assertEqual(result.status_code, 302)
+        self.conflict((url, dict(data, reason=self.reason)), 'different change')
+        self.assertEqual(self.client.post(url, data).url, result.url)
+        self.clock(2, 4)
+
+    def test_linked_deletion_then_fresh_confirmation(self):
+        self.save('create_note', title='Other', body='')
+        other = Note.objects.get(title='Other')
+        for note in (self.note, other):
+            self.save('membership', note.pk, label_ids=[self.label.pk])
+        for note in (other, self.note):
+            rejected = self.form('delete_label', self.label.pk, reason=self.reason)
+            self.conflict(rejected, 'still linked')
+            self.save('membership', note.pk)
+        self.clock(2, 8)
+        self.label.refresh_from_db()
+        self.assertEqual(self.label.version, 1)
+        fresh = self.form('delete_label', self.label.pk, reason=self.reason)
+        self.assertNotEqual(fresh[1]['intent'], rejected[1]['intent'])
+        result = self.client.post(*fresh)
+        self.assertEqual(result.status_code, 302)
+        self.assertEqual(self.client.post(*fresh).url, result.url)
+        self.assertFalse(Label.objects.exists())
+        self.clock(2, 9)
+
+    def test_correctable_errors_keep_the_editable_command(self):
+        corrected = None
+        for url, data in self.submissions():
+            with self.subTest(url=url):
+                invalid = self.client.post(url, dict(data, reason='x' * 501))
+                self.assertEqual(invalid.status_code, 400)
+                main = invalid.content.decode().split('<main>')[1]
+                self.assertIn('<form', main)
+                self.assertIn(data['work_binding'], main)
+                self.assertIn(data['intent'], main)
+                self.assertIn('<button', main)
+                self.assertNotIn('readonly', main)
+                if 'label_ids' in data:
+                    corrected = (url, data)
+        self.clock(2, 3)
+        self.assertEqual(self.client.post(*corrected).status_code, 302)
+        self.assertEqual(self.note.labels.get(), self.label)
+        self.clock(2, 4)

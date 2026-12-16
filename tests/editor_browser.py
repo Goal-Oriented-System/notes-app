@@ -28,7 +28,7 @@ from apps.notes.services import apply
 
 User = get_user_model()
 alice, bob = (User.objects.get(username=name) for name in ('alice', 'bob'))
-personal = workspaces(alice).get()
+personal = workspaces(alice).get(kind='personal', owner=alice)
 org = create_shared(bob, 'Shared')
 project = setup_workspace(bob, org.pk).project
 worker = User.objects.create_user('worker')
@@ -82,6 +82,50 @@ print(json.dumps([
 """
 
 
+def check_reconciliation(page):
+    expect(page.get_by_role('alert')).to_be_visible()
+    expect(page.locator('main form')).to_have_count(0)
+    expect(page.get_by_role('link', name='Reload in a new tab')).to_be_visible()
+    # Detect implicit keyboard submission without letting a regression write.
+    page.evaluate("""document.addEventListener('submit', event => {
+        event.preventDefault()
+        window.sent = true
+    })""")
+    for field in page.locator('main textarea, #id_reason').all():
+        expect(field).not_to_be_editable()
+        field.press('Enter')
+    assert not page.evaluate('Boolean(window.sent)')
+
+
+def create_conflicts(page, url, shell):
+    for changed_retry in (True, False):
+        page.goto(url)
+        page.locator('#id_title').fill('Draft title')
+        if changed_retry:
+            # Commit the original command while leaving the same editor open.
+            original = page.locator('form.editor').evaluate('f => Object.fromEntries(new FormData(f))')
+            assert page.request.post(url, form=original, max_redirects=0).status == 302
+            message = 'different change'
+        else:
+            shell("""
+from django.contrib.auth import get_user_model
+from api.graph import write_node
+from api.workspaces import workspaces
+alice = get_user_model().objects.get(username='alice')
+write_node(alice, workspaces(alice).get(kind='personal', owner=alice).workspacedefault.project, 'routine', value='Revised')
+print('true')
+""")
+            message = 'assignment changed'
+        page.locator('#id_reason').fill('New reason')
+        with page.expect_response(lambda r: r.request.method == 'POST') as result:
+            page.get_by_role('button', name='Create note').click()
+        assert result.value.status == 409
+        expect(page.get_by_role('alert')).to_contain_text(message)
+        check_reconciliation(page)
+        expect(page.locator('#id_reason')).to_have_value('New reason')
+        expect(page.locator('#id_title')).to_have_value('Draft title')
+
+
 def drafts(context, page, owner, base, routes, failures):
     # Prepare normal, invalid and stale drafts before unrelated changes.
     tabs = []
@@ -99,10 +143,14 @@ def drafts(context, page, owner, base, routes, failures):
             page.get_by_role('button', name='Save changes').click()
             tab.get_by_role('button', name='Save changes').click()
             expect(tab.get_by_role('alert')).to_contain_text('document changed')
+            check_reconciliation(tab)
         tabs.append((kind, tab))
 
     def snapshot(tab):
-        return tab.locator('form.editor').evaluate('form => [...new FormData(form)]')
+        return tab.locator('.editor').evaluate("""editor => [
+            editor.tagName, editor.querySelector('small')?.textContent,
+            ...Array.from(editor.querySelectorAll('input, textarea'), field => [field.name, field.value])
+        ]""")
 
     def check(event, change):
         originals = []
@@ -138,7 +186,7 @@ def drafts(context, page, owner, base, routes, failures):
     owner.locator('.row').filter(has_text='alice').get_by_role('button', name='Remove member').click()
     revoked.bring_to_front()
     revoked.evaluate("document.dispatchEvent(new Event('resume'))")
-    expect(revoked.locator('form.editor')).to_have_count(0)
+    expect(revoked.locator('.editor')).to_have_count(0)
     assert revoked.goto(base + routes['draft']).status == 403
     for _, tab in tabs:
         tab.close()
@@ -185,7 +233,7 @@ def round_trip(page, base, routes, probe, failures):
     assert probe() == rows
 
 
-def label_conflicts(context, page, base, routes, failures):
+def label_conflicts(context, page, base, routes):
     other = context.new_page()
     reason = '"Keep <this> & that"'
     for removed, selected in [('Red', ['Blue']), ('Green', []), ('Blue', [])]:
@@ -199,20 +247,8 @@ def label_conflicts(context, page, base, routes, failures):
         with page.expect_response(lambda r: r.request.method == 'POST') as result:
             page.get_by_role('button', name='Save changes').click()
         assert result.value.status == 409
-        expect(page.get_by_role('alert')).to_be_visible()
-        field = page.locator('#id_reason')
-        if not field.count() or field.input_value() != reason:
-            failures.append((removed, 'lost reason'))
-        else:
-            expect(field).not_to_be_editable()
-            # Detect real implicit submission without committing the reduced set.
-            page.evaluate("""document.addEventListener('submit', event => {
-                event.preventDefault()
-                window.sent = true
-            })""")
-            field.press('Enter')
-            if page.evaluate('Boolean(window.sent)'):
-                failures.append((removed, 'implicit submission'))
+        check_reconciliation(page)
+        expect(page.locator('#id_reason')).to_have_value(reason)
         assert removed not in page.locator('main').inner_text()
         expect(page.locator('main input[type=checkbox]:enabled')).to_have_count(0)
         assert page.locator('main input:checked').count() == len(selected)
@@ -239,7 +275,8 @@ def exercise(directory, browser):
         page = context.new_page()
         login(page, base, password)
         round_trip(page, base, routes, lambda: shell(AUDIT), failures)
-        label_conflicts(context, page, base, routes, failures)
+        label_conflicts(context, page, base, routes)
+        create_conflicts(page, base + routes['personal'], shell)
         owner = browser.new_page()
         owner.goto(base + '/login/')
         owner.get_by_label('Username').fill('bob')

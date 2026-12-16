@@ -46,13 +46,16 @@ command before looking up live records, even after deletion.
 
 Retry a lost response with the original form unchanged. Current rights,
 including masks, apply to the saved result even after expiry. Successful
-POSTs redirect to the live document or list. Validation errors keep the
-submitted fields. On conflict, leave the draft open, reload in a new tab
-and compare before submitting a fresh form. A rejected Choose labels
-submission keeps the reason and marks the selected labels that are still
-available, even if none remain. This draft is read-only. Use the new tab
-to choose the complete set again so a missing option cannot silently
-unlink other labels. An edit to a section advances
+POSTs redirect to the live document or list. Correctable validation errors
+keep the editable form and intent. Every conflict shows a read-only draft
+without a submission form. Leave it open and use Reload in a new tab
+to compare and submit a fresh form. For example, after another tab
+unlinks a label, open a fresh confirmation to delete it.
+
+Choose labels keeps the reason and marks the selected labels that are
+still available, even if none remain. If the checkboxes cannot reproduce
+the submitted set, validation errors also require a fresh form so a
+missing option cannot silently unlink other labels. An edit to a section advances
 the parent version. A label rename only advances the label. No background
 draft storage or automatic merging. Losing access or the target ends the
 editor. PostgreSQL is required for the lock ordering tests.
@@ -140,7 +143,7 @@ sponsorship, interrupted sessions, deletion, escaping and missing reasons.
 
 Use the [host checks](README.md#checks) on both databases. Standard discovery
 includes 58 Notes command and history tests, 15 host and workspace tests
-and 14 document tests. SQLite skips 14 locking cases.
+and 23 document and editor tests. SQLite skips 14 locking cases.
 PostgreSQL exercises all of them, including revocation during a lock wait.
 Run the separate selective-page benchmark with the disposable PostgreSQL
 settings from the host checks.
