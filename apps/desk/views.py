@@ -3,6 +3,7 @@
 from functools import wraps
 from uuid import uuid4
 
+from django import forms
 from django.contrib.auth import get_user_model, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import LoginView
@@ -23,7 +24,7 @@ from api.browser import browser_actor
 from api.graph import latest_node
 from api.models import Invitation, Organization, Team, TeamGrant, WorkspaceDefault
 from api.workspaces import create_shared, invite, join, revoke, setup_workspace, workspaces
-from apps.notes.services import NoteError, read
+from apps.notes.services import NoteError, browse, read
 from .accounts import LoginForm, human
 
 User = get_user_model()
@@ -173,6 +174,11 @@ def grant(request, user, key, membership_id, pid):
     return redirect('workspace', key)
 
 
+class Search(forms.Form):
+    q = forms.CharField(max_length=200, required=False)
+    page = forms.IntegerField(min_value=1, max_value=2**31-1, required=False)
+
+
 @never_cache
 @login_required
 @require_safe
@@ -216,23 +222,34 @@ def show(request, actor, key, section, pid, note_id):
                     .select_related('user').order_by('pk')
                 ], pending=[(i.user, post(request, 'cancel', key, i.pk))
                             for i in org.invitation_set.select_related('user').order_by('pk')])
-        if section == 'notes':
+        if section in ('notes', 'labels'):
             if not routine or (pid is not None and pid != routine.pk):
                 raise Http404
-            if note_id:
+            context['editable'] = permitted_projects(actor, write=True).filter(pk=routine.pk).exists()
+            if section == 'labels':
+                context['labels'] = read(actor, routine.pk, 'labels')
+            elif note_id:
                 context['note'] = read(actor, routine.pk, 'notes', note_id)
             else:
-                context['notes'] = read(actor, routine.pk, 'notes')
+                filters = Search(request.GET)
+                if not filters.is_valid():
+                    raise Http404
+                query = filters.cleaned_data['q']
+                context.update(query=query, notes=browse(actor, routine.pk, query, filters.cleaned_data['page'] or 1))
+    return private_page(request, 'home.html', context)
+
+
+def private_page(request, template, context, *, status=200, extra=None):
     # Bind the proof to what this login can see now, including navigation,
     # forms and controls. Both renders share the same resolved data. Omit
     # the per-render CSRF mask and random create command from the comparison.
     login = binding(request, request.path)
-    projection = render_to_string('home.html', dict(context, csrf_token='proof'), request=request)
+    projection = render_to_string(template, dict(context, csrf_token='proof'), request=request)
     stamp = salted_hmac('desk.page', login + projection, algorithm='sha256').hexdigest()
     if request.method == 'HEAD':
         unchanged = constant_time_compare(request.headers.get('X-Desk-Stamp', ''), stamp)
         return HttpResponse(status=204 if unchanged else 409)
-    context['login_check'] = dict(url=request.path, binding=login, stamp=stamp)
-    if key is None:
+    context['login_check'] = dict(url=request.get_full_path(), binding=login, stamp=stamp)
+    if not context.get('current'):
         context['create'] = post(request, 'create', uuid4())
-    return render(request, 'home.html', context)
+    return render(request, template, context | (extra or {}), status=status)

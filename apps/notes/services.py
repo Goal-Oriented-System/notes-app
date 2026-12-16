@@ -2,10 +2,14 @@
 
 from uuid import UUID
 
+from django.core.paginator import EmptyPage, Paginator
 from django.db import transaction
+from django.db.models import Q
+from django.db.models.functions import Substr
 
 from api.access import require_access, require_individual
 from api.graph import get_project
+from work_history.automatic import human_write
 from work_history.models import Change
 from work_history.operations import recover, tracked_write
 from work_history.tracking import record_changes
@@ -124,6 +128,24 @@ def read(actor, project_id, resource, object_id=None):
     return _note(note)
 
 
+def browse(actor, project_id, query, number):
+    """Count and page only current documents in the authorized project."""
+    require_individual(actor)
+    project = get_project(actor, project_id)
+    rows = Note.objects.filter(project=project)
+    if query:
+        rows = rows.filter(Q(title__icontains=query) | Q(body__icontains=query)
+                           | Q(sections__body__icontains=query) | Q(labels__name__icontains=query)).distinct()
+    rows = rows.order_by('title', 'pk').values('id', 'title', 'version', snippet=Substr('body', 1, 150))
+    try:
+        page = Paginator(rows, 12).page(number)
+    except EmptyPage:
+        raise NoteError('not_found', 404) from None
+    page.object_list = list(page.object_list)
+    require_access(actor, project)
+    return page
+
+
 def _label_ids(values):
     if not isinstance(values, list):
         raise NoteError('invalid_label_ids')
@@ -237,6 +259,34 @@ def apply(actor, project_id, session_id, action, data, *, key, **targets):
     """Return the committed receipt. Never recompute a replay from today's rows."""
     if not _positive(project_id) or not _positive(session_id):
         raise NoteError('invalid_project_or_session')
+    return _apply(actor, project_id, tracked_write, session_id, action, data, key, targets)
+
+
+def browser_text(value):
+    """The text a native textarea can distinguish, before form encoding."""
+    return value.replace('\r\n', '\n').replace('\r', '\n')
+
+
+def _preserve_originals(action, data, ids, before):
+    # Only for a fresh browser mutation, after locking and checking the
+    # submitted version. Do not change the command fingerprint on replay.
+    if action == 'edit_section':
+        before = next((part for part in before['sections'] if part['id'] == str(ids['section_id'])), None)
+    if action not in ('edit_section', 'edit_note', 'rename_label') or not before:
+        return data
+    values = data.copy()
+    for field in ('title', 'name', 'body'):
+        if field in data and data[field] == browser_text(before[field]):
+            values[field] = before[field]
+    return values
+
+
+def apply_human(actor, project_id, assignment, action, data, *, key, **targets):
+    """Only a bound browser writer can enter automatic admission."""
+    return _apply(actor, project_id, human_write, assignment, action, data, key, targets)
+
+
+def _apply(actor, project_id, admit, context, action, data, key, targets):
     if not isinstance(data, dict):
         raise NoteError('invalid_command')
     data = data.copy()
@@ -246,8 +296,8 @@ def apply(actor, project_id, session_id, action, data, *, key, **targets):
     if 'label_ids' in data:
         data['label_ids'] = _label_ids(data['label_ids'])
     command = dict(targets={name: str(value) for name, value in ids.items()}, data=data)
-    with tracked_write(
-        actor, project_id, session_id, action='notes.' + action, key=key, reason=reason,
+    with admit(
+        actor, project_id, context, action='notes.' + action, key=key, reason=reason,
         command=command, revision_model=Revision,
     ) as (operation, created):
         if not created:
@@ -267,6 +317,8 @@ def apply(actor, project_id, session_id, action, data, *, key, **targets):
             raise NoteError('stale_version', 409)
         model = Label if label or action == 'create_label' else Note
         before = _note(note) if note else _label(label) if label else None
+        if admit is human_write:
+            data = _preserve_originals(action, data, ids, before)
         with _service_writes():
             after = _mutate(project, note, label, labels, action, data, ids)
         record_changes(operation, model, before, after)

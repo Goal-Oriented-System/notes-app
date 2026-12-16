@@ -2,11 +2,63 @@
 
 The host owns the Notes models, commands, HTML details, validation, REST
 bindings and history projections. The installed wheel supplies project
-grants, sessions, the operation writer and both history queries. Only
-`apps.notes.services.apply` writes Notes. The viewset passes authenticated
-context to the same commands as direct Django clients. There is no admin,
+grants, sessions, the operation writer and both history queries. The
+`apply` and `apply_human` entry points in `apps.notes.services` share
+validation, the locked writer, change recording and receipt construction.
+The host registers one Notes adapter with project-wide access to entire
+snapshots under its existing change grant and masking policy. There is no admin,
 bulk, import or background write endpoint. Direct ORM writes are unsupported
 and guarded. Trusted code with raw SQL access remains outside this boundary.
+
+## Work in the browser
+
+After [setup](README.md#local-setup), open Personal → Notes → New note.
+A shared workspace starts the same way after an owner grants project access.
+Readers can open and search documents. Editors can also write. Results
+match titles, text, sections and linked label names within the current
+default project. Pages contain up to 12 notes ordered by title then UUID.
+Search terms appear in the URL and local server logs. Use synthetic data.
+
+Open a note to edit its title and text, add or change sections, or choose
+labels. Create and rename labels from the Notes list. Clear the checkboxes
+to unlink all labels. Deleting a linked label fails. Use Make a correction
+to start a distinct assignment with a fixed instruction. State the specific
+reason in the optional form field. The instruction contains no note text.
+
+GET and HEAD do not open work sessions. Each form carries CSRF protection
+and a login binding over its route, operation key, expected root version
+and signed assignment. The server supplies the target, command, project
+and principal. The first successful save opens an automatic 30-minute
+assignment and advances the graph once. Subsequent edits on the same
+basis reuse it. Actual expiry also advances the graph once. The app
+transaction itself never advances it. An unrelated graph edit leaves the
+assignment valid. Explicit bot sessions remain on the bearer API.
+
+Titles, label names, note text and section text support multiple lines.
+The browser presents CR, LF and CRLF as LF. For a new or edited field the
+form normalizes to LF before validating character limits (200 code points
+for a title, 120 for a label). After checking the expected version, the
+writer preserves the exact stored value of each field whose displayed text
+is unchanged. A no-op records the attempt without changing a version or
+emitting a change. To change only the encoding of line breaks, use the
+bearer API, which accepts the exact text. Replay checks the original form
+command before looking up live records, even after deletion.
+
+Retry a lost response with the original form unchanged. Current rights,
+including masks, apply to the saved result even after expiry. Successful
+POSTs redirect to the live document or list. Correctable validation errors
+keep the editable form and intent. Every conflict shows a read-only draft
+without a submission form. Leave it open and use Reload in a new tab
+to compare and submit a fresh form. For example, after another tab
+unlinks a label, open a fresh confirmation to delete it.
+
+Choose labels keeps the reason and marks the selected labels that are
+still available, even if none remain. If the checkboxes cannot reproduce
+the submitted set, validation errors also require a fresh form so a
+missing option cannot silently unlink other labels. An edit to a section advances
+the parent version. A label rename only advances the label. No background
+draft storage or automatic merging. Losing access or the target ends the
+editor. PostgreSQL is required for the lock ordering tests.
 
 ## Try it with synthetic data
 
@@ -90,7 +142,8 @@ host navigation. They cover read-only navigation, access loss, masking,
 sponsorship, interrupted sessions, deletion, escaping and missing reasons.
 
 Use the [host checks](README.md#checks) on both databases. Standard discovery
-includes five host tests and 58 Notes tests. SQLite skips ten locking cases.
+includes 58 Notes command and history tests, 15 host and workspace tests
+and 23 document and editor tests. SQLite skips 14 locking cases.
 PostgreSQL exercises all of them, including revocation during a lock wait.
 Run the separate selective-page benchmark with the disposable PostgreSQL
 settings from the host checks.

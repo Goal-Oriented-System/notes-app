@@ -1,0 +1,64 @@
+{% url 'desk-notes' current.key as index %}
+{% url 'desk-labels' current.key routine.pk as labels_url %}
+{% if section == 'labels' %}
+<a class="back" href="{{ index }}">← Notes</a>
+<div class="bar"><h1>Labels</h1>
+{% if editable %}<a class="primary" href="{% url 'documents:create_label' current.key routine.pk %}">+ New label</a>{% endif %}</div>
+<p>Labels belong to this project. Choose which ones to attach from an open note.</p>
+{% for label in labels %}
+<div class="row"><strong>{{ label.name }}</strong>
+{% if editable %}<div class="line">
+<a href="{% url 'documents:rename_label' current.key routine.pk label.id %}">Rename</a>
+<a class="danger" href="{% url 'documents:delete_label' current.key routine.pk label.id %}">Delete</a>
+</div>{% endif %}</div>
+{% empty %}<p class="empty">No labels yet.</p>{% endfor %}
+{% elif note %}
+<div class="bar"><a class="back" href="{{ index }}">← Notes</a>
+{% if editable %}<div class="line">
+<a href="{% url 'documents:edit_note' current.key routine.pk note.id %}?correction=1">Make a correction</a>
+<a class="primary" href="{% url 'documents:edit_note' current.key routine.pk note.id %}">Edit note</a>
+</div>{% endif %}</div>
+<article class="paper">
+<h1>{{ note.title }}</h1>
+<div class="line labels">
+{% for label in note.labels %}<span class="chip">{{ label.name }}</span>{% endfor %}
+{% if editable %}<a href="{% url 'documents:membership' current.key routine.pk note.id %}">Choose labels</a>{% endif %}
+</div>
+<div class="prose">{{ note.body }}</div>
+{% for part in note.sections %}
+<section class="part">
+<div class="bar"><span class="tag">Section {{ forloop.counter }}</span>
+{% if editable %}<div class="line">
+<a href="{% url 'documents:edit_section' current.key routine.pk note.id part.id %}">Edit section</a>
+<a class="danger" href="{% url 'documents:delete_section' current.key routine.pk note.id part.id %}">Delete section</a>
+</div>{% endif %}</div>
+<div class="prose">{{ part.body }}</div>
+</section>
+{% endfor %}
+{% if editable %}<a class="add" href="{% url 'documents:add_section' current.key routine.pk note.id %}">+ Add section</a>{% endif %}
+</article>
+<div class="bar"><small>Version {{ note.version }}</small>
+{% if editable %}<a class="danger" href="{% url 'documents:delete_note' current.key routine.pk note.id %}">Delete note</a>{% endif %}</div>
+{% else %}
+<div class="bar"><h1>Notes</h1><div class="line">
+<a href="{{ labels_url }}">Labels</a>
+{% if editable %}<a class="primary" href="{% url 'documents:create_note' current.key routine.pk %}">+ New note</a>{% endif %}
+</div></div>
+<form role="search" method="get" class="line find">
+<input type="search" aria-label="Search notes" placeholder="Search notes" name="q" maxlength="200" value="{{ query }}">
+<button>Search</button>{% if query %}<a href="{{ index }}">Clear</a>{% endif %}
+</form>
+{% if notes %}
+<div class="bar"><small>{{ notes.paginator.count }} note{{ notes.paginator.count|pluralize }}</small><small>Title A–Z</small></div>
+{% for item in notes %}<a class="entry" href="{% url 'desk-note' current.key routine.pk item.id %}">
+<span><strong>{{ item.title }}</strong><small>{{ item.snippet|truncatechars:140 }}</small></span>
+<small>v{{ item.version }} ↗</small></a>{% endfor %}
+{% if notes.has_other_pages %}<div class="bar">
+{% if notes.has_previous %}<a href="{% querystring page=notes.previous_page_number %}">← Previous</a>{% endif %}
+<span>Page {{ notes.number }} of {{ notes.paginator.num_pages }}</span>
+{% if notes.has_next %}<a href="{% querystring page=notes.next_page_number %}">Next →</a>{% endif %}
+</div>{% endif %}
+{% elif query %}<p class="empty">No matching notes. Try a different search.</p>
+{% else %}<div class="empty"><p>No notes in this workspace yet.</p>
+{% if editable %}<a href="{% url 'documents:create_note' current.key routine.pk %}">Write your first note →</a>{% endif %}</div>{% endif %}
+{% endif %}
