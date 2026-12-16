@@ -124,6 +124,13 @@ def display(request, actor, key, pid, action, ids, *, fields=None, error=None):
         fields['work_binding'] = form_binding(request, pid, scope(request, fields))
     form = EditForm(action, request.POST if request.method == 'POST' else None, initial=initial, labels=labels)
     message = CONFLICTS.get(error, 'Check the fields below and try again.') if error else ''
+    # The current checkboxes may represent only part of the submitted set.
+    # Never offer that projection as another replacement command, even on
+    # validation errors that precede the writer's live label lookup.
+    label_draft = action == 'membership' and form.is_bound
+    if label_draft:
+        form.fields['reason'].widget.attrs['readonly'] = True
+        form.fields['label_ids'].widget.attrs['disabled'] = True
     # Keep the access check stable as another writer advances a version. A
     # draft must reach the stale-edit check, never auto-reload with a new basis.
     # Never embed an unrelated workspace name here. Changing membership
@@ -136,7 +143,7 @@ def display(request, actor, key, pid, action, ids, *, fields=None, error=None):
     status = 409 if error in CONFLICTS else 400 if error else 200
     return private_page(request, 'notes/editor.html', context, status=status, extra=dict(
         form=form, fields=fields, message=message, initial=initial, conflict=status == 409,
-        deleting=action.startswith('delete_'), labels=labels))
+        deleting=action.startswith('delete_'), labels=labels, label_draft=label_draft))
 
 
 def submit(request, key, pid, action, ids):

@@ -1,17 +1,19 @@
 """HTML transport, retention and target checks on real Notes commands."""
-from itertools import product
+from itertools import permutations, product
 from uuid import uuid4
 
 from django.test import TestCase
 from django.urls import reverse
+from django.utils.html import escape
 
 from api.identity import authenticate_bearer, issue_credential
+from api.models import WorkSession
 from api.sessions import open_session
 from api.workspaces import create_shared, invite, join, revoke
 from apps.notes.editor import EditForm
 from apps.notes.models import Label, Note, NoteSection
 from apps.notes.services import apply
-from work_history.models import Operation
+from work_history.models import Change, Operation
 from .test_documents import Documents, User
 
 
@@ -122,3 +124,115 @@ class Editors(Documents, TestCase):
                     self.assertEqual(form.is_valid(), delta <= 0)
                     if delta <= 0:
                         self.assertEqual(form.cleaned_data[field], text[:-len(end)] + '\n')
+
+
+class LabelDrafts(Documents, TestCase):
+    reason = '"Keep <this> & that"'
+
+    def label(self, name):
+        self.save('create_label', name=name)
+        return Label.objects.get(project=self.project, name=name).pk
+
+    def rejected(self, note, submission, *, status=409, hidden=(), selected=()):
+        def state():
+            note.refresh_from_db()
+            self.project.refresh_from_db()
+            return (note.version, note.title, note.body, set(note.labels.values_list('pk', flat=True)),
+                    self.project.head_rev, WorkSession.objects.count(), Operation.objects.count(), Change.objects.count())
+
+        before = state()
+        response = self.client.post(*submission)
+        self.assertEqual(state(), before)
+        self.assertEqual(response.status_code, status)
+        main = response.content.decode().split('<main>')[1].split('</main>')[0]
+        self.assertIn('id_reason', main)
+        self.assertIn(escape(submission[1]['reason']), main)
+        self.assertNotIn('<this>', main)
+        self.assertIn('Reload in a new tab', main)
+        self.assertNotIn('<form', main)  # No implicit submission of a reduced set by pressing Enter.
+        for value in hidden:
+            self.assertNotIn(str(value), main)
+        options = response.context['form']['label_ids']
+        self.assertEqual({str(choice.data['value']) for choice in options if choice.data['selected']},
+                         {str(pk) for pk in selected})
+        return response
+
+    def test_last_label_disappears_and_empty_first_visit(self):
+        note = self.create()
+        lost = self.label('Vanished')
+        submission = self.form('membership', note.pk, label_ids=[lost], reason=self.reason)
+        self.save('delete_label', lost)
+        first = self.client.get(submission[0])
+        self.assertContains(first, 'There are no labels to choose from.')
+        self.assertContains(first, 'Create a label')
+        self.assertNotContains(first, 'id_reason')
+        for reason in (self.reason, '', 'x' * 500, 'x' * 501):
+            with self.subTest(length=len(reason)):
+                data = dict(submission[1], reason=reason)
+                self.rejected(note, (submission[0], data), hidden=[lost, 'Vanished'],
+                              status=400 if len(reason) > 500 else 409)
+        self.clock(2, 3)
+
+    def test_missing_selection_never_becomes_an_unlink_or_partial_save(self):
+        note = self.create()
+        linked, free, lost = [self.label(name) for name in ('Linked', 'Free', 'Gone')]
+        self.save('membership', note.pk, label_ids=[linked])
+        url, fields = self.form('membership', note.pk, reason=self.reason)
+        self.save('delete_label', lost)
+        for keep, choose in product((False, True), repeat=2):
+            live = ([linked] if keep else []) + ([free] if choose else [])
+            for ids in permutations([lost, *live]):
+                with self.subTest(keep=keep, choose=choose, order=ids):
+                    self.rejected(note, (url, dict(fields, label_ids=ids)), hidden=[lost, 'Gone'], selected=live)
+        for invalid in (['invalid'], [lost, lost], [free, free, lost]):
+            with self.subTest(invalid=invalid):
+                self.rejected(note, (url, dict(fields, label_ids=invalid)), status=400,
+                              hidden=[lost, 'Gone'], selected=[free] if free in invalid else [])
+        self.clock(2, 6)
+        # Deliberately clearing from a fresh editor still works.
+        fresh = self.form('membership', note.pk)
+        self.assertNotEqual(fresh[1]['intent'], fields['intent'])
+        self.assertEqual(self.client.post(*fresh).status_code, 302)
+        self.assertFalse(note.labels.exists())
+        self.clock(2, 7)
+
+    def test_foreign_and_stale_choices(self):
+        personal = self.space
+        self.shared()
+        foreign = self.label('Foreign')
+        self.select(personal)
+        note = self.create()
+        local = self.label('Local')
+        bad = self.form('membership', note.pk, reason=self.reason, label_ids=[foreign, local])
+        stale = self.form('membership', note.pk, reason=self.reason, label_ids=[local])
+        self.save('rename_label', local, name='Current')
+        self.save('edit_note', note.pk, title='Updated', body='')
+        for submission in (bad, stale):
+            page = self.rejected(note, submission, hidden=[foreign, 'Foreign', 'Local'], selected=[local])
+            self.assertContains(page, 'Current', status_code=409)
+            self.assertContains(page, 'Based on version 1', status_code=409)
+        self.clock(2, 4)
+
+    def test_deleted_choice_replay_and_revocation(self):
+        org = self.shared()
+        guest = self.member('editor')
+        self.project.teamgrant_set.get(permission__codename='change_project').team.members.add(guest)
+        note = self.create()
+        label = self.label('Removed')
+        self.client.force_login(guest)
+        saved, failed = [self.form('membership', note.pk, label_ids=[label], reason=self.reason) for _ in range(2)]
+        original = self.client.post(*saved)
+        self.assertEqual(original.status_code, 302)
+        self.save('membership', note.pk)
+        self.save('delete_label', label)
+        self.assertEqual(self.client.post(*saved).url, original.url)
+        changed = (saved[0], dict(saved[1], reason='Different'))
+        self.rejected(note, changed, hidden=[label, 'Removed'])
+        page = self.rejected(note, failed, hidden=[label, 'Removed'])
+        proof = page.context['login_check']
+        revoke(self.user, org.pk, guest)
+        self.assertEqual(self.client.head(proof['url'], HTTP_X_DESK_PAGE=proof['binding'],
+                         HTTP_X_DESK_STAMP=proof['stamp']).status_code, 403)
+        for submission in (saved, failed):
+            self.assertNotContains(self.client.post(*submission), 'Keep', status_code=403)
+        self.clock(3, 5)
