@@ -82,8 +82,12 @@ operation = worker(origin, project, "second", recover)
    worker's outstanding credentials from the trusted shell before continuing.
 
 4. Submit the old human form. Confirm a visible conflict and retained draft,
-   inspect the current note and follow both routes above. Open a fresh
-   correction and save. The failed draft is observable at conflict time.
+   inspect the current note and follow both routes above. Use **Edit section**
+   to replace the worker’s draft with **June (year unknown)** and give a
+   reason. Inspect both writers in **Section history**. Check a separate
+   parent text edit with **Make a correction** as described in the
+   [walkthrough](WALKTHROUGH.md#correct-the-date-and-check-both-edits).
+   The failed draft is observable at conflict time.
    It leaves no committed operation or persistent copy of the failed POST.
    Delete the note and follow the earlier comparison bookmark again.
 5. As Bob, verify the explicit view and history grants permit inspection

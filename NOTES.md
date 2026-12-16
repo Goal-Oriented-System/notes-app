@@ -21,9 +21,11 @@ Search terms appear in the URL and local server logs. Use synthetic data.
 
 Open a note to edit its title and text, add or change sections, or choose
 labels. Create and rename labels from the Notes list. Clear the checkboxes
-to unlink all labels. Deleting a linked label fails. Use Make a correction
-to start a distinct assignment with a fixed instruction. State the specific
-reason in the optional form field. The instruction contains no note text.
+to unlink all labels. Deleting a linked label fails. Use **Edit section** to correct section text.
+**Make a correction** edits the parent title or body under a distinct
+assignment with a fixed instruction. The optional reason explains the
+edit. Changing only the reason leaves the version and content unchanged
+and produces no Change. The instruction contains no note text.
 
 GET and HEAD do not open work sessions. Each form carries CSRF protection
 and a login binding over its route, operation key, expected root version
@@ -144,7 +146,7 @@ sponsorship, interrupted sessions, deletion, escaping and missing reasons.
 
 Use the [host checks](README.md#checks) on both databases. Standard discovery
 includes 59 Notes command and history tests, 15 host and workspace tests,
-23 document/editor, 14 inspection and 5 optional demo tests. SQLite skips 14 locking cases.
+24 document/editor, 14 inspection and 5 optional demo tests. SQLite skips 14 locking cases.
 PostgreSQL exercises all of them, including revocation during a lock wait.
 Run the separate selective-page benchmark with the disposable PostgreSQL
 settings from the host checks.
