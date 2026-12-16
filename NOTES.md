@@ -34,6 +34,16 @@ basis reuse it. Actual expiry also advances the graph once. The app
 transaction itself never advances it. An unrelated graph edit leaves the
 assignment valid. Explicit bot sessions remain on the bearer API.
 
+Titles, label names, note text and section text support multiple lines.
+The browser presents CR, LF and CRLF as LF. For a new or edited field the
+form normalizes to LF before validating character limits (200 code points
+for a title, 120 for a label). After checking the expected version, the
+writer preserves the exact stored value of each field whose displayed text
+is unchanged. A no-op records the attempt without changing a version or
+emitting a change. To change only the encoding of line breaks, use the
+bearer API, which accepts the exact text. Replay checks the original form
+command before looking up live records, even after deletion.
+
 Retry a lost response with the original form unchanged. Current rights,
 including masks, apply to the saved result even after expiry. Successful
 POSTs redirect to the live document or list. Validation errors keep the
@@ -126,7 +136,7 @@ sponsorship, interrupted sessions, deletion, escaping and missing reasons.
 
 Use the [host checks](README.md#checks) on both databases. Standard discovery
 includes 58 Notes command and history tests, 15 host and workspace tests
-and 10 document tests. SQLite skips 14 locking cases.
+and 14 document tests. SQLite skips 14 locking cases.
 PostgreSQL exercises all of them, including revocation during a lock wait.
 Run the separate selective-page benchmark with the disposable PostgreSQL
 settings from the host checks.

@@ -69,7 +69,10 @@ JavaScript is required for private pages. A same-origin HEAD check returns
 only a status. It runs the same Django view at the same URL and compares
 a signed rendering of the permitted page, including workspace links and
 owner controls. For workspaces it ignores the random create nonce and CSRF mask.
-Editors revalidate login, project, target and navigation while excluding
+Editors list only the current workspace and an All workspaces link.
+An unrelated membership change cannot replace the draft or leave a stale
+workspace name in the menu. The editor still revalidates the login,
+project, target and navigation while excluding
 form content and per-intent tokens from the comparison. A concurrent edit
 can therefore reach the version check without silently replacing a draft. A change
 clears the old page before loading fresh HTML. Loss of access yields a
@@ -138,6 +141,8 @@ rights. Run `python manage.py test --settings=config.postgres_ci -v2`.
 For the separate synthetic Chromium walkthrough, install Playwright and
 Chromium in a test environment and run `python tests/browser.py` for workspace access
 and `python tests/document_browser.py` for phone-width document editing,
-a competing bot revision and persistence across restarts. Each uses
+a competing bot revision and persistence across restarts. Run
+`python tests/editor_browser.py` for cross-tab draft retention and native
+form submission of worker-authored text. Each uses
 an isolated copy and a loopback server. Set HOST_PYTHON to the host virtual
 environment's Python if the browser driver runs in a separate environment.
