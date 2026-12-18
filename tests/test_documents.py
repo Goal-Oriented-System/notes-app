@@ -18,9 +18,10 @@ User = get_user_model()
 
 class RenderPolicy:
     rendered = False
+    revoke_write = False
 
     def allowed(self, actor, folder_id, *, write):
-        return not type(self).rendered
+        return not type(self).rendered or (type(self).revoke_write and not write)
 
     def reader(self, request, folder_id, scope):
         return request.user
@@ -203,21 +204,24 @@ class DocumentTests(Documents, TestCase):
         paths = ((unwrap(documents), self.index),
                  (unwrap(editor), reverse('documents:edit_note', args=[self.pid, note.pk])))
         for view, path in paths:
-            with self.subTest(view=view.__name__), override_settings(NOTES_POLICY='tests.test_documents.RenderPolicy'):
-                RenderPolicy.rendered = False
-                request = RequestFactory().get(path)
-                request.resolver_match = resolve(path)
-                request.user = self.user
-                request.session = SimpleNamespace(session_key='render-test')
+            for revoke_write in (False, True):
+                with self.subTest(view=view.__name__, revoke_write=revoke_write), \
+                        override_settings(NOTES_POLICY='tests.test_documents.RenderPolicy'):
+                    RenderPolicy.rendered = False
+                    RenderPolicy.revoke_write = revoke_write
+                    request = RequestFactory().get(path)
+                    request.resolver_match = resolve(path)
+                    request.user = self.user
+                    request.session = SimpleNamespace(session_key='render-test')
 
-                class Response:
-                    status_code = 200
+                    class Response:
+                        status_code = 200
 
-                    def render(inner_self):
-                        RenderPolicy.rendered = True
-                        return inner_self
+                        def render(inner_self):
+                            RenderPolicy.rendered = True
+                            return inner_self
 
-                with patch('beedesk_notes.pages.TemplateResponse', return_value=Response()):
-                    with self.assertRaises(PermissionDenied):
-                        view(request, **request.resolver_match.kwargs)
-                self.assertTrue(RenderPolicy.rendered)
+                    with patch('beedesk_notes.pages.TemplateResponse', return_value=Response()):
+                        with self.assertRaises(PermissionDenied):
+                            view(request, **request.resolver_match.kwargs)
+                    self.assertTrue(RenderPolicy.rendered)
