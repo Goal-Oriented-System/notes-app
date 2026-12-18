@@ -53,17 +53,31 @@ class SharedTemplateTests(SimpleTestCase):
             def __init__(self):
                 super().__init__(convert_charrefs=True)
                 self.events = []
+                self.textarea_name = None
+                self.textarea_content = ''
 
             def handle_starttag(self, tag, attrs):
                 self.events.append(('start', tag, tuple(sorted(attrs))))
+                if tag == 'textarea':
+                    self.textarea_name = dict(attrs).get('name')
+                    self.textarea_content = ''
 
             def handle_startendtag(self, tag, attrs):
                 self.events.append(('empty', tag, tuple(sorted(attrs))))
 
             def handle_endtag(self, tag):
+                if tag == 'textarea':
+                    value = self.textarea_content.replace('\r\n', '\n').replace('\r', '\n')
+                    if value.startswith('\n'):
+                        value = value[1:]
+                    self.events.append(('textarea_value', self.textarea_name, value))
+                    self.textarea_name = None
                 self.events.append(('end', tag))
 
             def handle_data(self, data):
+                if self.textarea_name is not None:
+                    self.textarea_content += data
+                    return
                 value = re.sub(r'\s+', ' ', data).strip()
                 if value:
                     self.events.append(('text', value))
@@ -72,6 +86,36 @@ class SharedTemplateTests(SimpleTestCase):
         parser.feed(source)
         parser.close()
         return parser.events
+
+    @staticmethod
+    def textarea_values(source):
+        class Textareas(HTMLParser):
+            def __init__(self):
+                super().__init__(convert_charrefs=True)
+                self.current = None
+                self.values = {}
+
+            def handle_starttag(self, tag, attrs):
+                if tag == 'textarea':
+                    self.current = dict(attrs).get('name')
+                    self.values[self.current] = ''
+
+            def handle_data(self, data):
+                if self.current is not None:
+                    self.values[self.current] += data
+
+            def handle_endtag(self, tag):
+                if tag == 'textarea':
+                    self.current = None
+
+        parser = Textareas()
+        parser.feed(source)
+        parser.close()
+        values = {}
+        for name, value in parser.values.items():
+            value = value.replace('\r\n', '\n').replace('\r', '\n')
+            values[name] = value[1:] if value.startswith('\n') else value
+        return values
 
     def test_edit_form_fixture_is_identical_in_jinja_and_nunjucks(self):
         context = self.fixture('edit_note', [
@@ -91,6 +135,28 @@ class SharedTemplateTests(SimpleTestCase):
         self.assertIn('Keep &lt;this&gt; &amp; that', rendered)
         self.assertIn('A correctable &lt;error&gt; &amp; detail', rendered)
         self.assertIn('<form method="post"', rendered)
+
+    def test_textarea_dom_values_preserve_line_breaks_in_both_engines(self):
+        cases = (('title', 'edit_note'), ('body', 'edit_note'),
+                 ('body', 'edit_section'), ('name', 'create_label'))
+        values = ('\nStart', '\rStart', '\r\nStart', '\n\nStart', 'Start',
+                  'Start\nEnd', '\n\r\r\nStart')
+        for field_name, action in cases:
+            for value in values:
+                for conflict in (False, True):
+                    with self.subTest(field=field_name, value=repr(value), conflict=conflict):
+                        field = dict(name=field_name, id='id_' + field_name, label=field_name,
+                                     kind='textarea', input_type='text', value=value, required=False,
+                                     readonly=conflict, disabled=False, has_errors=True, rows=2,
+                                     errors=['Bound <draft> error'])
+                        context = self.fixture(action, [field], title='Edit',
+                                               message='Conflict' if conflict else 'Invalid',
+                                               reconcile=conflict)
+                        rendered = self.render_both(context)
+                        actual = self.textarea_values(rendered)[field_name]
+                        expected = value.replace('\r\n', '\n').replace('\r', '\n')
+                        self.assertEqual(actual, expected)
+                        self.assertIn('Bound &lt;draft&gt; error', rendered)
 
     def test_membership_fixture_preserves_choices_and_stale_draft_mode(self):
         context = self.fixture('membership', [

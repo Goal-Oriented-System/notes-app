@@ -8,7 +8,8 @@
 </fieldset>
 {% else %}
 <label for="{{ field.id }}">{{ field.label }}</label>
-{% if field.kind == 'textarea' %}<textarea name="{{ field.name }}" id="{{ field.id }}" rows="{{ field.rows }}"{% if field.required %} required{% endif %}{% if field.readonly %} readonly{% endif %}{% if field.disabled %} disabled{% endif %}>{{ field.value }}</textarea>
+{% if field.kind == 'textarea' %}<textarea name="{{ field.name }}" id="{{ field.id }}" rows="{{ field.rows }}"{% if field.required %} required{% endif %}{% if field.readonly %} readonly{% endif %}{% if field.disabled %} disabled{% endif %}>
+{{ field.value }}</textarea>
 {% else %}<input type="{{ field.input_type }}" name="{{ field.name }}" id="{{ field.id }}" value="{{ field.value }}"{% if field.maxlength %} maxlength="{{ field.maxlength }}"{% endif %}{% if field.required %} required{% endif %}{% if field.readonly %} readonly{% endif %}{% if field.disabled %} disabled{% endif %}>
 {% endif %}
 {% endif %}
