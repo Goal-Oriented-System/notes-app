@@ -14,7 +14,8 @@ from django.views.decorators.http import require_http_methods
 
 from work_history.operations import OperationError
 
-from .links import PublicKey, link
+from .keys import LabelKey
+from .links import link
 from .pages import page
 from .policy import policy, require_folder
 from .services import NoteError, apply, browser_text, read
@@ -55,10 +56,10 @@ class EditForm(forms.Form):
         if action in ('create_label', 'rename_label'):
             self.fields['name'] = DocumentText(label='Label name', max_length=120)
         if action == 'membership':
-            # Collect the UUID list even if an old option no longer exists.
+            # Collect the public keys even if an old option no longer exists.
             # The shared service validates IDs, rejects duplicates and locks
             # the actual folder labels for a new command after replay lookup.
-            options = [(PublicKey().to_url(row['id']), row['name']) for row in labels]
+            options = [(LabelKey().to_url(row['id']), row['name']) for row in labels]
             self.fields['label_ids'] = forms.Field(
                 label='Labels', required=False, widget=forms.CheckboxSelectMultiple(choices=options))
         self.fields['reason'] = forms.CharField(label='Reason for change (optional)', max_length=500,
@@ -84,7 +85,7 @@ def load_document(actor, pid, ids):
     if 'note_id' not in ids:
         return {}
     note = read(actor, pid, 'notes', ids['note_id'])
-    initial = dict(note, label_ids=[PublicKey().to_url(row['id']) for row in note['labels']])
+    initial = dict(note, label_ids=[LabelKey().to_url(row['id']) for row in note['labels']])
     if 'section_id' in ids:
         for row in note['sections']:
             if row['id'] == str(ids['section_id']):
@@ -120,7 +121,7 @@ def display(request, actor, pid, action, ids, *, fields=None, error=None):
         # A reason error can precede label validation. Allow correction only
         # when the current checkboxes can represent the entire submission.
         selected = request.POST.getlist('label_ids')
-        available = {PublicKey().to_url(row['id']) for row in labels}
+        available = {LabelKey().to_url(row['id']) for row in labels}
         reconcile = not available or len(set(selected) & available) != len(selected)
     if reconcile:
         # Keep the bound draft for comparison without a submittable command.
@@ -159,7 +160,7 @@ def submit(request, scope, pid, action, ids):
             if action == 'membership':
                 command['mode'] = 'set'
                 try:
-                    command['label_ids'] = [PublicKey().to_python(v) for v in command['label_ids']]
+                    command['label_ids'] = [LabelKey().to_python(v) for v in command['label_ids']]
                 except ValueError:
                     raise NoteError('invalid_label_ids') from None
             receipt = apply(actor, pid, action, command, key=fields['intent'],

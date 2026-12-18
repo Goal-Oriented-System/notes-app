@@ -78,14 +78,23 @@ temporary login at desktop and narrow widths.
 Install `beedesk_notes` (app label `notes`) alongside auth, content types,
 and the upstream tracking app. See config/settings.py for standalone settings.
 Use one transactional default database, Django session, authentication and
-CSRF middleware, request template context and app template discovery. Mount
-`beedesk_notes.urls` under a namespaced parent with `<int:folder_id>` and
-an optional preceding `<slug:scope>`. Folder identity is independent of the
-parent scope. Public note, label and section keys pass through
-`beedesk_notes.links.PublicKey` for routes and label form values. The current
-codec uses canonical UUIDs. The separate Notes Sqids change remains pending.
-Store the internal key and model label in evidence. Never parse a public key
-as authority or reuse a deleted identity.
+CSRF middleware, request template context and app template discovery.
+Register the folder converter once, then include the Notes routes.
+
+```python
+from django.urls import include, path, register_converter
+from beedesk_notes.keys import FolderKey
+
+register_converter(FolderKey, "notes_folder")
+urlpatterns = [
+    path("folders/<notes_folder:folder_id>/", include("beedesk_notes.urls")),
+]
+```
+
+An optional parent `<slug:scope>` precedes the folder. Pass the integer PK
+and internal UUIDs to reverse(). The [public ID contract](KEYS.md) describes
+the route, form, JSON and receipt adapters. Keep model labels and internal
+keys in evidence. Never reuse a deleted identity.
 
 Choose one trusted NOTES_POLICY class by dotted path. Missing policy denies
 access. The example's OwnerPolicy uses `work_history.apps.StandaloneConfig`

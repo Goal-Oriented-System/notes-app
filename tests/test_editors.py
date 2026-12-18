@@ -8,7 +8,7 @@ from beedesk_notes.editor import EditForm
 from beedesk_notes.models import Label, Note, NoteSection
 from beedesk_notes.services import apply
 from work_history.models import Change, Operation
-from .test_documents import Documents
+from .test_documents import Documents, label_keys
 
 
 class Editors(Documents, TestCase):
@@ -96,9 +96,11 @@ class LabelDrafts(Documents, TestCase):
         self.assertNotIn('<form', main)  # No implicit submission of a reduced set by pressing Enter.
         for value in hidden:
             self.assertNotIn(str(value), main)
+        for key in label_keys(hidden):
+            self.assertNotIn(key, main)
         options = response.context['form']['label_ids']
         self.assertEqual({str(choice.data['value']) for choice in options if choice.data['selected']},
-                         {str(pk) for pk in selected})
+                         set(label_keys(selected)))
         return response
 
     def test_last_label_disappears_and_empty_first_visit(self):
@@ -127,10 +129,10 @@ class LabelDrafts(Documents, TestCase):
             live = ([linked] if keep else []) + ([free] if choose else [])
             for ids in permutations([lost, *live]):
                 with self.subTest(keep=keep, choose=choose, order=ids):
-                    self.rejected(note, (url, dict(fields, label_ids=ids)), hidden=[lost, 'Gone'], selected=live)
+                    self.rejected(note, (url, dict(fields, label_ids=label_keys(ids))), hidden=[lost, 'Gone'], selected=live)
         for invalid in (['invalid'], [lost, lost], [free, free, lost]):
             with self.subTest(invalid=invalid):
-                self.rejected(note, (url, dict(fields, label_ids=invalid)), status=400,
+                self.rejected(note, (url, dict(fields, label_ids=label_keys(invalid))), status=400,
                               hidden=[lost, 'Gone'], selected=[free] if free in invalid else [])
         self.receipts(6)
         # Deliberately clearing from a fresh editor still works.
