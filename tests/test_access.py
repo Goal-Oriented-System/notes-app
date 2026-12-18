@@ -42,11 +42,11 @@ class BrowserBoundary(Documents, TestCase):
         self.assertNotContains(self.client.get(url), 'History')
         with tempfile.TemporaryDirectory() as tmp:
             templates = deepcopy(settings.TEMPLATES)
-            templates[0]['DIRS'].insert(0, tmp)
+            templates[1]['DIRS'].insert(0, tmp)
             action = Path(tmp, 'notes/actions.html')
             action.parent.mkdir()
             action.write_text("""{% if folder.owner_id == user.pk and resource == 'notes' %}
-                <a href="{% url 'home' %}">Folder overview</a>{% endif %}""")
+                <a href="{{ url('home') }}">Folder overview</a>{% endif %}""")
             with self.settings(TEMPLATES=templates):
                 self.assertContains(self.client.get(url), '<a href="/">Folder overview</a>')
                 Folder.objects.update(owner=None)

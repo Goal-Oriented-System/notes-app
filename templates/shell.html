@@ -1,4 +1,4 @@
-{% extends 'notes/base.html' %}
+{% extends 'base.html' %}
 {% block navigation %}
 <a href="{% url 'home' %}" class="brand">Folders</a>
 {% if folder %}<span>{{ folder.name }}</span>{% endif %}
