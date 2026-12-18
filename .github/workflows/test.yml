@@ -60,6 +60,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: actions/download-artifact@v4
         with:
           name: upstream-wheel
@@ -68,7 +71,7 @@ jobs:
         run: |
           test "$(cat requirements.txt)" = "goose-api @ git+https://github.com/Goal-Oriented-System/goose-api.git@$GOOSE_SHA"
           printf '%s  %s\n' "$WHEEL_SHA256" "$RUNNER_TEMP"/wheels/*.whl | sha256sum -c -
-          python -m pip install "$RUNNER_TEMP"/wheels/*.whl 'psycopg[binary]>=3.2,<4' 'sqids==0.5.2'
+          python -m pip install "$RUNNER_TEMP"/wheels/*.whl 'psycopg[binary]>=3.2,<4' 'sqids==0.5.2' 'Jinja2>=3.1'
           python -m pip check
       - name: Build and install the committed Notes wheel
         run: |
@@ -77,7 +80,9 @@ jobs:
           python -m pip install --no-index "$RUNNER_TEMP"/notes/*.whl
           python -m pip check
           mkdir "$RUNNER_TEMP/example"
-          cp -R config templates manage.py tests "$RUNNER_TEMP/example/"
+          cp -R config templates manage.py tests package.json package-lock.json "$RUNNER_TEMP/example/"
+          cd "$RUNNER_TEMP/example"
+          npm ci --ignore-scripts --no-audit --no-fund
       - name: Exercise the installed distribution outside the checkout
         working-directory: ${{ runner.temp }}/example
         run: |

@@ -1,11 +1,10 @@
-{% load static %}
 <!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{% if note %}{{ note.title }} · {% elif title %}{{ title }} · {% endif %}Notes</title>
-<link rel="stylesheet" href="{% static 'notes/notes.css' %}">
+<link rel="stylesheet" href="{{ static_url }}">
 </head>
 <body>
 <header><nav>{% block navigation %}<span class="brand">Notes</span>{% endblock %}</nav></header>

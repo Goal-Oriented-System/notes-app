@@ -104,6 +104,33 @@ def destination(request, action, note_id):
     return link(request, 'index')
 
 
+def present_field(bound):
+    """Return data-only field metadata for the shared Jinja/Nunjucks editor."""
+    widget = bound.field.widget
+    attrs = dict(widget.attrs)
+    label = str(bound.label)
+    suffix = bound.form.label_suffix
+    if label and suffix and label[-1] not in ':?.!':
+        label += suffix
+    kind = 'checkboxes' if isinstance(widget, forms.CheckboxSelectMultiple) else (
+        'textarea' if isinstance(widget, forms.Textarea) else 'input')
+    value = bound.value()
+    result = dict(name=bound.html_name, id=bound.auto_id, label=label, kind=kind,
+                  value='' if value is None else value, required=bound.field.required,
+                  readonly='readonly' in attrs, disabled='disabled' in attrs,
+                  input_type=getattr(widget, 'input_type', 'text'), has_errors=bool(bound.errors),
+                  rows=attrs.get('rows', 2), errors=[str(error) for error in bound.errors])
+    max_length = getattr(bound.field, 'max_length', None)
+    if max_length and not isinstance(bound.field, DocumentText):
+        result['maxlength'] = max_length
+    if kind == 'checkboxes':
+        result['choices'] = [dict(value=str(item.data['value']), label=str(item.data['label']),
+                                  id=item.data['attrs'].get('id'), selected=item.data['selected'],
+                                  disabled=bool(item.data['attrs'].get('disabled')))
+                             for item in bound.subwidgets]
+    return result
+
+
 def display(request, actor, pid, action, ids, *, fields=None, error=None):
     require_folder(actor, pid, write=True)
     initial = load_document(actor, pid, ids)
@@ -127,10 +154,18 @@ def display(request, actor, pid, action, ids, *, fields=None, error=None):
         # Keep the bound draft for comparison without a submittable command.
         for name, field in form.fields.items():
             field.widget.attrs['disabled' if name == 'label_ids' else 'readonly'] = True
+    back = destination(request, 'edit_note' if action == 'delete_note' else action,
+                       ids.get('note_id'))
+    form_fields = [present_field(form[name]) for name in form.fields]
+    links = dict(back=back, reload=request.get_full_path(), compare=back,
+                 cancel=back, create_label=link(request, 'create_label'))
+    hidden_fields = [dict(name=name, value=value) for name, value in fields.items()]
     return page(request, actor, pid, 'notes/editor.html', status=status, write=True,
                 title=TITLES[action], correction=correction, action=action,
-                back=destination(request, 'edit_note' if action == 'delete_note' else action,
-                                 ids.get('note_id')), form=form, fields=fields, message=message,
+                back=back, links=links, has_form=True, form_fields=form_fields,
+                reason_field=next((item for item in form_fields if item['name'] == 'reason'), None),
+                fields=fields, hidden_fields=hidden_fields, message=message,
+                has_labels=bool(labels),
                 initial=initial, reconcile=reconcile, deleting=action.startswith('delete_'), labels=labels)
 
 

@@ -1,15 +1,37 @@
 from itertools import product
+from inspect import unwrap
+from types import SimpleNamespace
 from uuid import UUID
 
 from django.contrib.auth import get_user_model
-from django.test import Client, TestCase, override_settings
-from django.urls import reverse
+from django.core.exceptions import PermissionDenied
+from django.test import Client, RequestFactory, TestCase, override_settings
+from django.urls import resolve, reverse
+from unittest.mock import patch
 
 from beedesk_notes.keys import LabelKey
 from beedesk_notes.models import Folder, Label, Note, NoteSection, Revision
 from work_history.models import Operation
 
 User = get_user_model()
+
+
+class RenderPolicy:
+    rendered = False
+    revoke_write = False
+
+    def allowed(self, actor, folder_id, *, write):
+        return not type(self).rendered or (type(self).revoke_write and not write)
+
+    def reader(self, request, folder_id, scope):
+        return request.user
+
+    def prepare(self, actor, folder_id, correction):
+        return ''
+
+
+def context(response):
+    return response.context or response.context_data
 
 
 def label_keys(ids):
@@ -42,7 +64,7 @@ class Documents:
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertIn('no-store', response['Cache-Control'])
-        return url, dict(response.context['fields'], csrfmiddlewaretoken=self.client.cookies['csrftoken'].value,
+        return url, dict(context(response)['fields'], csrfmiddlewaretoken=self.client.cookies['csrftoken'].value,
                          **values)
 
     def save(self, *args, **kwargs):
@@ -154,7 +176,7 @@ class DocumentTests(Documents, TestCase):
         self.save('add_section', note.pk, body='Unique phrase')
         for term, count in [('find', 13), ('unique', 1), ('Item 11', 1), ('Hidden', 0)]:
             page = self.client.get(self.index, {'q': term})
-            self.assertEqual(page.context['notes'].paginator.count, count)
+            self.assertEqual(context(page)['notes'].paginator.count, count)
             self.assertNotContains(page, 'Hidden snippet')
         first = self.client.get(self.index, {'q': 'Find &'})
         self.assertContains(first, 'Find &amp; &lt;code&gt;', count=12)
@@ -164,3 +186,42 @@ class DocumentTests(Documents, TestCase):
             self.assertEqual(self.client.get(self.index, params).status_code, 404)
         self.form('edit_note', note.pk)
         self.receipts(14)
+
+    def test_note_preview_keeps_full_snippet_through_140_characters(self):
+        for size in range(137, 142):
+            self.save('create_note', title=f'Preview {size}', body='x' * size)
+        response = self.client.get(self.index)
+        previews = {row['item']['title']: row['preview'] for row in context(response)['note_rows']}
+        for size in range(137, 142):
+            expected = 'x' * min(size, 140) + ('...' if size > 140 else '')
+            self.assertEqual(previews[f'Preview {size}'], expected)
+
+    def test_documents_and_editor_recheck_folder_access_after_render(self):
+        note = self.create()
+        from beedesk_notes.editor import editor
+        from beedesk_notes.pages import documents
+
+        paths = ((unwrap(documents), self.index),
+                 (unwrap(editor), reverse('documents:edit_note', args=[self.pid, note.pk])))
+        for view, path in paths:
+            for revoke_write in (False, True):
+                with self.subTest(view=view.__name__, revoke_write=revoke_write), \
+                        override_settings(NOTES_POLICY='tests.test_documents.RenderPolicy'):
+                    RenderPolicy.rendered = False
+                    RenderPolicy.revoke_write = revoke_write
+                    request = RequestFactory().get(path)
+                    request.resolver_match = resolve(path)
+                    request.user = self.user
+                    request.session = SimpleNamespace(session_key='render-test')
+
+                    class Response:
+                        status_code = 200
+
+                        def render(inner_self):
+                            RenderPolicy.rendered = True
+                            return inner_self
+
+                    with patch('beedesk_notes.pages.TemplateResponse', return_value=Response()):
+                        with self.assertRaises(PermissionDenied):
+                            view(request, **request.resolver_match.kwargs)
+                    self.assertTrue(RenderPolicy.rendered)

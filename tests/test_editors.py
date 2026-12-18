@@ -1,14 +1,24 @@
 from itertools import permutations, product
+from html import unescape
+import json
+from pathlib import Path
+import subprocess
 from uuid import uuid4
-
 from django.test import TestCase
-from django.utils.html import escape
+from django.urls import reverse
 
 from beedesk_notes.editor import EditForm
 from beedesk_notes.models import Label, Note, NoteSection
 from beedesk_notes.services import apply
 from work_history.models import Change, Operation
-from .test_documents import Documents, label_keys
+from .test_documents import Documents, context, label_keys
+
+
+def textarea_values(source):
+    script = Path(__file__).with_name('html5_textareas.js')
+    return json.loads(subprocess.run(
+        ['node', str(script)], input=source, text=True, capture_output=True, check=True,
+    ).stdout)
 
 
 class Editors(Documents, TestCase):
@@ -32,6 +42,43 @@ class Editors(Documents, TestCase):
                 self.assertEqual((op.revision.before, op.revision.after), (before, expected))
                 self.assertEqual(op.changes.count(), int(edit_title or edit_body))
         self.receipts(32)
+
+    def test_browser_textarea_noop_and_sibling_edit_preserve_evidence(self):
+        self.save('create_note', title='\nTitle', body='\r\nBody\n')
+        note = Note.objects.get(folder=self.folder)
+        original = (note.title, note.body)
+        url = reverse('documents:edit_note', args=[self.pid, note.pk])
+
+        def browser_submission(**changes):
+            response = self.client.get(url)
+            values = textarea_values(response.content.decode())
+            self.assertEqual(values['title'], original[0])
+            self.assertEqual(values['body'], original[1])
+            data = dict(context(response)['fields'],
+                        csrfmiddlewaretoken=self.client.cookies['csrftoken'].value)
+            data.update(values)
+            data.update(changes)
+            posted = self.client.post(url, data)
+            self.assertEqual(posted.status_code, 302)
+
+        browser_submission()
+        note.refresh_from_db()
+        self.assertEqual((note.title, note.body), original)
+        operation = Operation.objects.latest('pk')
+        self.assertEqual((operation.revision.before, operation.revision.after),
+                         ({'id': str(note.pk), 'title': original[0], 'body': original[1],
+                           'version': 1, 'labels': [], 'sections': []},
+                          {'id': str(note.pk), 'title': original[0], 'body': original[1],
+                           'version': 1, 'labels': [], 'sections': []}))
+        self.assertFalse(operation.changes.exists())
+
+        browser_submission(title='Sibling title')
+        note.refresh_from_db()
+        self.assertEqual((note.title, note.body), ('Sibling title', original[1]))
+        operation = Operation.objects.latest('pk')
+        self.assertEqual(operation.revision.before['body'], original[1])
+        self.assertEqual(operation.revision.after['body'], original[1])
+        self.assertEqual(operation.changes.count(), 1)
 
     def test_label_and_section_noops_then_real_edits(self):
         for separator in ('\r', '\n', '\r\n', '\r\n\n\r'):
@@ -90,7 +137,7 @@ class LabelDrafts(Documents, TestCase):
         self.assertEqual(response.status_code, status)
         main = response.content.decode().split('<main>')[1].split('</main>')[0]
         self.assertIn('id_reason', main)
-        self.assertIn(escape(submission[1]['reason']), main)
+        self.assertIn(submission[1]['reason'], unescape(main))
         self.assertNotIn('<this>', main)
         self.assertIn('Reload in a new tab', main)
         self.assertNotIn('<form', main)  # No implicit submission of a reduced set by pressing Enter.
@@ -98,8 +145,8 @@ class LabelDrafts(Documents, TestCase):
             self.assertNotIn(str(value), main)
         for key in label_keys(hidden):
             self.assertNotIn(key, main)
-        options = response.context['form']['label_ids']
-        self.assertEqual({str(choice.data['value']) for choice in options if choice.data['selected']},
+        options = next(field for field in context(response)['form_fields'] if field['name'] == 'label_ids')
+        self.assertEqual({choice['value'] for choice in options['choices'] if choice['selected']},
                          set(label_keys(selected)))
         return response
 
@@ -193,14 +240,14 @@ class Reconciliation(Documents, TestCase):
         response = self.client.post(url, data)
         self.assertContains(response, message, status_code=409)
         main = response.content.decode().split('<main>')[1].split('</main>')[0]
-        self.assertIn(escape(data['reason']), main)
+        self.assertIn(data['reason'], unescape(main))
         self.assertIn('Reload in a new tab', main)
         self.assertIn(f'href="{url}"', main)
-        if response.context['initial'].get('title'):
+        if context(response)['initial'].get('title'):
             self.assertIn('Compare the current note', main)
         for field in ('body', 'title', 'name'):
             if field in data:
-                self.assertIn(escape(data[field]), main)
+                self.assertIn(data[field], unescape(main))
         if data['version']:
             self.assertIn('Based on version ' + data['version'], main)
         # No implicit submission, command material or active confirmation.
