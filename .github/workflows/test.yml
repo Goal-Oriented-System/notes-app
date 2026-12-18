@@ -71,7 +71,7 @@ jobs:
         run: |
           test "$(cat requirements.txt)" = "goose-api @ git+https://github.com/Goal-Oriented-System/goose-api.git@$GOOSE_SHA"
           printf '%s  %s\n' "$WHEEL_SHA256" "$RUNNER_TEMP"/wheels/*.whl | sha256sum -c -
-          python -m pip install "$RUNNER_TEMP"/wheels/*.whl 'psycopg[binary]>=3.2,<4' 'sqids==0.5.2'
+          python -m pip install "$RUNNER_TEMP"/wheels/*.whl 'psycopg[binary]>=3.2,<4' 'sqids==0.5.2' 'Jinja2>=3.1'
           python -m pip check
       - name: Build and install the committed Notes wheel
         run: |
