@@ -69,7 +69,7 @@ For PostgreSQL use a disposable loopback service with database creation
 rights for its test role. Provide EXAMPLE_TEST_PGPORT and
 EXAMPLE_TEST_PGPASSWORD privately. Run
 `python manage.py test tests --settings=config.postgres_ci -v2`.
-The shared-template tests also use Node 22 and the pinned, test-only Nunjucks package.
+The shared-template tests also use Node 22, pinned test-only Nunjucks and parse5 packages.
 For the real restart walkthrough on Python 3.12 install `playwright==1.62.0`,
 set CHROMIUM_BIN to a local Chromium binary or run `playwright install chromium`,
 then run `python tests/restart.py`. The script uses disposable data and a
