@@ -12,6 +12,10 @@ from work_history.models import Operation
 User = get_user_model()
 
 
+def context(response):
+    return response.context or response.context_data
+
+
 def label_keys(ids):
     return [LabelKey().to_url(pk) if isinstance(pk, UUID) else pk for pk in ids]
 
@@ -42,7 +46,7 @@ class Documents:
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertIn('no-store', response['Cache-Control'])
-        return url, dict(response.context['fields'], csrfmiddlewaretoken=self.client.cookies['csrftoken'].value,
+        return url, dict(context(response)['fields'], csrfmiddlewaretoken=self.client.cookies['csrftoken'].value,
                          **values)
 
     def save(self, *args, **kwargs):
@@ -154,7 +158,7 @@ class DocumentTests(Documents, TestCase):
         self.save('add_section', note.pk, body='Unique phrase')
         for term, count in [('find', 13), ('unique', 1), ('Item 11', 1), ('Hidden', 0)]:
             page = self.client.get(self.index, {'q': term})
-            self.assertEqual(page.context['notes'].paginator.count, count)
+            self.assertEqual(context(page)['notes'].paginator.count, count)
             self.assertNotContains(page, 'Hidden snippet')
         first = self.client.get(self.index, {'q': 'Find &'})
         self.assertContains(first, 'Find &amp; &lt;code&gt;', count=12)

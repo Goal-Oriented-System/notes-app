@@ -26,6 +26,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Verify source and reproduce wheel
         run: |
           test "$(git rev-parse HEAD)" = "$GOOSE_SHA"
@@ -77,7 +80,9 @@ jobs:
           python -m pip install --no-index "$RUNNER_TEMP"/notes/*.whl
           python -m pip check
           mkdir "$RUNNER_TEMP/example"
-          cp -R config templates manage.py tests "$RUNNER_TEMP/example/"
+          cp -R config templates manage.py tests package.json package-lock.json "$RUNNER_TEMP/example/"
+          cd "$RUNNER_TEMP/example"
+          npm ci --ignore-scripts --no-audit --no-fund
       - name: Exercise the installed distribution outside the checkout
         working-directory: ${{ runner.temp }}/example
         run: |

@@ -1,14 +1,13 @@
 from itertools import permutations, product
+from html import unescape
 from uuid import uuid4
-
 from django.test import TestCase
-from django.utils.html import escape
 
 from beedesk_notes.editor import EditForm
 from beedesk_notes.models import Label, Note, NoteSection
 from beedesk_notes.services import apply
 from work_history.models import Change, Operation
-from .test_documents import Documents, label_keys
+from .test_documents import Documents, context, label_keys
 
 
 class Editors(Documents, TestCase):
@@ -90,7 +89,7 @@ class LabelDrafts(Documents, TestCase):
         self.assertEqual(response.status_code, status)
         main = response.content.decode().split('<main>')[1].split('</main>')[0]
         self.assertIn('id_reason', main)
-        self.assertIn(escape(submission[1]['reason']), main)
+        self.assertIn(submission[1]['reason'], unescape(main))
         self.assertNotIn('<this>', main)
         self.assertIn('Reload in a new tab', main)
         self.assertNotIn('<form', main)  # No implicit submission of a reduced set by pressing Enter.
@@ -98,8 +97,8 @@ class LabelDrafts(Documents, TestCase):
             self.assertNotIn(str(value), main)
         for key in label_keys(hidden):
             self.assertNotIn(key, main)
-        options = response.context['form']['label_ids']
-        self.assertEqual({str(choice.data['value']) for choice in options if choice.data['selected']},
+        options = next(field for field in context(response)['form_fields'] if field['name'] == 'label_ids')
+        self.assertEqual({choice['value'] for choice in options['choices'] if choice['selected']},
                          set(label_keys(selected)))
         return response
 
@@ -193,14 +192,14 @@ class Reconciliation(Documents, TestCase):
         response = self.client.post(url, data)
         self.assertContains(response, message, status_code=409)
         main = response.content.decode().split('<main>')[1].split('</main>')[0]
-        self.assertIn(escape(data['reason']), main)
+        self.assertIn(data['reason'], unescape(main))
         self.assertIn('Reload in a new tab', main)
         self.assertIn(f'href="{url}"', main)
-        if response.context['initial'].get('title'):
+        if context(response)['initial'].get('title'):
             self.assertIn('Compare the current note', main)
         for field in ('body', 'title', 'name'):
             if field in data:
-                self.assertIn(escape(data[field]), main)
+                self.assertIn(data[field], unescape(main))
         if data['version']:
             self.assertIn('Based on version ' + data['version'], main)
         # No implicit submission, command material or active confirmation.
