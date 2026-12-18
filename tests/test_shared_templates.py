@@ -33,7 +33,7 @@ class SharedTemplateTests(SimpleTestCase):
             csrf_token='csrf-token',
         )
 
-    def render_both(self, context, template='notes/editor.html'):
+    def render_both(self, context, template='notes/editor.html', *, expected_textareas=None):
         package_templates = Path(beedesk_notes.__file__).parent / 'templates'
         jinja = Environment(loader=FileSystemLoader(str(package_templates)),
                             autoescape=select_autoescape(['html', 'htm', 'xml']))
@@ -44,6 +44,9 @@ class SharedTemplateTests(SimpleTestCase):
             text=True, capture_output=True, check=True,
         ).stdout
         self.assertEqual(self.dom(actual), self.dom(expected))
+        self.assertEqual(self.textarea_values(actual), self.textarea_values(expected))
+        if expected_textareas is not None:
+            self.assertEqual(self.textarea_values(actual), expected_textareas)
         self.assertNotIn('<draft>', actual)
         return actual
 
@@ -89,33 +92,10 @@ class SharedTemplateTests(SimpleTestCase):
 
     @staticmethod
     def textarea_values(source):
-        class Textareas(HTMLParser):
-            def __init__(self):
-                super().__init__(convert_charrefs=True)
-                self.current = None
-                self.values = {}
-
-            def handle_starttag(self, tag, attrs):
-                if tag == 'textarea':
-                    self.current = dict(attrs).get('name')
-                    self.values[self.current] = ''
-
-            def handle_data(self, data):
-                if self.current is not None:
-                    self.values[self.current] += data
-
-            def handle_endtag(self, tag):
-                if tag == 'textarea':
-                    self.current = None
-
-        parser = Textareas()
-        parser.feed(source)
-        parser.close()
-        values = {}
-        for name, value in parser.values.items():
-            value = value.replace('\r\n', '\n').replace('\r', '\n')
-            values[name] = value[1:] if value.startswith('\n') else value
-        return values
+        script = Path(__file__).with_name('html5_textareas.js')
+        return json.loads(subprocess.run(
+            ['node', str(script)], input=source, text=True, capture_output=True, check=True,
+        ).stdout)
 
     def test_edit_form_fixture_is_identical_in_jinja_and_nunjucks(self):
         context = self.fixture('edit_note', [
@@ -152,10 +132,8 @@ class SharedTemplateTests(SimpleTestCase):
                         context = self.fixture(action, [field], title='Edit',
                                                message='Conflict' if conflict else 'Invalid',
                                                reconcile=conflict)
-                        rendered = self.render_both(context)
-                        actual = self.textarea_values(rendered)[field_name]
                         expected = value.replace('\r\n', '\n').replace('\r', '\n')
-                        self.assertEqual(actual, expected)
+                        rendered = self.render_both(context, expected_textareas={field_name: expected})
                         self.assertIn('Bound &lt;draft&gt; error', rendered)
 
     def test_membership_fixture_preserves_choices_and_stale_draft_mode(self):
