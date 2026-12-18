@@ -1,5 +1,4 @@
-"""Shared commands for authenticated Django callers and the private REST routes."""
-
+"""Shared, transaction-bound Notes commands for standalone and embedded hosts."""
 from uuid import UUID
 
 from django.core.paginator import EmptyPage, Paginator
@@ -7,13 +6,10 @@ from django.db import transaction
 from django.db.models import Q
 from django.db.models.functions import Substr
 
-from api.access import require_access, require_individual
-from api.graph import get_project
-from work_history.automatic import human_write
 from work_history.models import Change
-from work_history.operations import recover, tracked_write
 from work_history.tracking import record_changes
 
+from .policy import policy, require_folder
 from .models import Label, Note, NoteSection, Revision, _service_writes
 
 
@@ -99,7 +95,7 @@ def _label(label):
 
 
 def _note(note):
-    labels = note.labels.filter(project_id=note.project_id).order_by('pk')
+    labels = note.labels.filter(folder_id=note.folder_id).order_by('pk')
     return dict(
         id=str(note.pk), title=note.title, version=note.version, body=note.body,
         labels=[_label(row) for row in labels],
@@ -108,31 +104,32 @@ def _note(note):
 
 
 @transaction.atomic
-def read(actor, project_id, resource, object_id=None):
-    require_individual(actor)
-    if not _positive(project_id) or resource not in ('notes', 'labels'):
+def read(actor, folder_id, resource, object_id=None):
+    if not _positive(folder_id) or resource not in ('notes', 'labels'):
         raise NoteError('invalid_scope')
-    project = get_project(actor, project_id)
+    require_folder(actor, folder_id)
     if resource == 'labels':
-        rows = Label.objects.filter(project=project)
+        rows = Label.objects.filter(folder_id=folder_id)
         if object_id is not None:
-            return _label(_get(rows, _uuid(object_id)))
-        return [_label(row) for row in rows.order_by('pk')]
-    rows = Note.objects.filter(project=project)
-    if object_id is None:
-        return [dict(id=str(row.pk), title=row.title, version=row.version)
-                for row in rows.defer('body').order_by('pk')]
-    # Keep the root version, owned sections and memberships consistent across queries.
-    note = _get(rows.select_for_update(), _uuid(object_id))
-    require_access(actor, project)
-    return _note(note)
+            result = _label(_get(rows, _uuid(object_id)))
+        else:
+            result = [_label(row) for row in rows.order_by('pk')]
+    else:
+        rows = Note.objects.filter(folder_id=folder_id)
+        if object_id is None:
+            result = [dict(id=str(row.pk), title=row.title, version=row.version)
+                      for row in rows.defer('body').order_by('pk')]
+        else:
+            # Keep the root, owned sections and memberships consistent.
+            result = _note(_get(rows.select_for_update(), _uuid(object_id)))
+    require_folder(actor, folder_id)
+    return result
 
 
-def browse(actor, project_id, query, number):
-    """Count and page only current documents in the authorized project."""
-    require_individual(actor)
-    project = get_project(actor, project_id)
-    rows = Note.objects.filter(project=project)
+def browse(actor, folder_id, query, number):
+    """Count and page only current documents in the authorized folder."""
+    require_folder(actor, folder_id)
+    rows = Note.objects.filter(folder_id=folder_id)
     if query:
         rows = rows.filter(Q(title__icontains=query) | Q(body__icontains=query)
                            | Q(sections__body__icontains=query) | Q(labels__name__icontains=query)).distinct()
@@ -142,7 +139,7 @@ def browse(actor, project_id, query, number):
     except EmptyPage:
         raise NoteError('not_found', 404) from None
     page.object_list = list(page.object_list)
-    require_access(actor, project)
+    require_folder(actor, folder_id)
     return page
 
 
@@ -155,27 +152,26 @@ def _label_ids(values):
     return sorted(str(pk) for pk in ids)
 
 
-def _labels(project, values):
+def _labels(folder_id, values):
     ids = {UUID(pk) for pk in values}
-    rows = Label.objects.select_for_update().filter(project=project, pk__in=ids).order_by('pk')
+    rows = Label.objects.select_for_update().filter(folder_id=folder_id, pk__in=ids).order_by('pk')
     if len(rows) != len(ids):
         raise NoteError('not_found', 404)
     return ids
 
 
-def _create(model, project_id, **fields):
+def _create(model, **fields):
     row = model.objects.create(**fields)
     # Check after the insert, which may have waited for a concurrent delete.
     # A live PK constraint alone cannot protect links to deleted objects.
-    if Change.objects.filter(project_id=project_id, object_model=model._meta.label_lower,
-                             object_id=row.pk).exists():
+    if Change.objects.filter(object_model=model._meta.label_lower, object_id=str(row.pk)).exists():
         raise NoteError('identity_reused', 409)
     return row
 
 
 def _change_section(note, action, data, ids):
     if action == 'add_section':
-        _create(NoteSection, note.project_id, note=note, body=data['body'])
+        _create(NoteSection, note=note, body=data['body'])
     else:
         section = _get(note.sections.all(), ids['section_id'])
         if action == 'delete_section':
@@ -209,9 +205,9 @@ def _change_note(note, action, data, ids, labels):
     return changed
 
 
-def _mutate(project, note, label, labels, action, data, ids):
+def _mutate(folder_id, note, label, labels, action, data, ids):
     if action == 'create_label':
-        return _label(_create(Label, project.pk, project=project, name=data['name']))
+        return _label(_create(Label, folder_id=folder_id, name=data['name']))
     if action == 'delete_label':
         if label.notes.exists():
             raise NoteError('label_in_use', 409)
@@ -224,7 +220,7 @@ def _mutate(project, note, label, labels, action, data, ids):
             label.save(update_fields=['name', 'version'])
         return _label(label)
     if action == 'create_note':
-        note = _create(Note, project.pk, project=project, title=data['title'], body=data.get('body', ''))
+        note = _create(Note, folder_id=folder_id, title=data['title'], body=data.get('body', ''))
         if labels:
             note.labels.set(labels)
     elif action == 'delete_note':
@@ -242,24 +238,10 @@ def _receipt(revision):
     action = operation.action.removeprefix('notes.')
     status = 201 if action in ('create_note', 'create_label', 'add_section') else 200
     return dict(
-        operation_id=operation.pk, session_id=operation.session_id, action=action,
+        operation_id=operation.pk, action=action,
         root_id=(after or before)['id'], version=after['version'] if after else before['version'] + 1,
         status=status if after else 204, result=after,
     )
-
-
-def receipt(actor, project_id, session_id, action, *, key):
-    if not _positive(project_id) or not _positive(session_id) or action not in COMMANDS:
-        raise NoteError('invalid_receipt_scope')
-    operation = recover(actor, project_id, session_id, 'notes.' + action, key)
-    return _receipt(operation.revision)
-
-
-def apply(actor, project_id, session_id, action, data, *, key, **targets):
-    """Return the committed receipt. Never recompute a replay from today's rows."""
-    if not _positive(project_id) or not _positive(session_id):
-        raise NoteError('invalid_project_or_session')
-    return _apply(actor, project_id, tracked_write, session_id, action, data, key, targets)
 
 
 def browser_text(value):
@@ -281,12 +263,10 @@ def _preserve_originals(action, data, ids, before):
     return values
 
 
-def apply_human(actor, project_id, assignment, action, data, *, key, **targets):
-    """Only a bound browser writer can enter automatic admission."""
-    return _apply(actor, project_id, human_write, assignment, action, data, key, targets)
-
-
-def _apply(actor, project_id, admit, context, action, data, key, targets):
+@transaction.atomic
+def apply(actor, folder_id, action, data, *, key, context=None, browser=False, **targets):
+    """The sole writer. Resolve admission from configuration, never from client input."""
+    require_folder(actor, folder_id, write=True)
     if not isinstance(data, dict):
         raise NoteError('invalid_command')
     data = data.copy()
@@ -295,31 +275,31 @@ def _apply(actor, project_id, admit, context, action, data, key, targets):
     ids = _validate(action, data, targets)
     if 'label_ids' in data:
         data['label_ids'] = _label_ids(data['label_ids'])
-    command = dict(targets={name: str(value) for name, value in ids.items()}, data=data)
-    with admit(
-        actor, project_id, context, action='notes.' + action, key=key, reason=reason,
-        command=command, revision_model=Revision,
+    command = dict(folder=folder_id, browser=browser,
+                   targets={name: str(value) for name, value in ids.items()}, data=data)
+    model = Label if action.endswith('_label') else Note
+    with policy().admit(
+        actor, folder_id, context, action='notes.' + action, key=key, reason=reason,
+        command=command, root=model, revision_model=Revision,
     ) as (operation, created):
         if not created:
             return _receipt(operation.revision)
 
-        project = operation.session.project
         note = label = labels = None
         if 'note_id' in ids:
-            note = _get(Note.objects.select_for_update().filter(project=project), ids['note_id'])
+            note = _get(Note.objects.select_for_update().filter(folder_id=folder_id), ids['note_id'])
         if 'label_id' in ids:
-            label = _get(Label.objects.select_for_update().filter(project=project), ids['label_id'])
+            label = _get(Label.objects.select_for_update().filter(folder_id=folder_id), ids['label_id'])
         if 'label_ids' in data or action == 'membership':
-            labels = _labels(project, data.get('label_ids', []))
-        require_access(actor, project, write=True)
+            labels = _labels(folder_id, data.get('label_ids', []))
+        require_folder(actor, folder_id, write=True)
         root = note or label
         if root and root.version != data['version']:
             raise NoteError('stale_version', 409)
-        model = Label if label or action == 'create_label' else Note
         before = _note(note) if note else _label(label) if label else None
-        if admit is human_write:
+        if browser:
             data = _preserve_originals(action, data, ids, before)
         with _service_writes():
-            after = _mutate(project, note, label, labels, action, data, ids)
+            after = _mutate(folder_id, note, label, labels, action, data, ids)
         record_changes(operation, model, before, after)
         return _receipt(operation.revision)

@@ -2,7 +2,9 @@ from django.apps import AppConfig
 
 
 class NotesConfig(AppConfig):
-    name = 'apps.notes'
+    name = 'beedesk_notes'
+    label = 'notes'
+    default_auto_field = 'django.db.models.BigAutoField'
 
     def ready(self):
         from work_history.tracking import validate_roots

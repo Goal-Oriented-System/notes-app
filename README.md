@@ -1,155 +1,126 @@
-# goose-example-app
+# Notes for Django
 
-BeeDesk is a local Django host for [Notes](NOTES.md) and GoOSe.
-One login opens workspace navigation, searchable documents and project lists.
-Use **Notes → New note** in your personal workspace or an authorized shared
-project. Edit the document or individual sections, manage labels and
-confirm deletions. Use **History** beside the version to inspect changes.
-From **GoOSe**, open a project and follow a session to the same document.
-Start with the [product walkthrough](WALKTHROUGH.md) for a fresh desk or the optional delivery demo.
-See the [inspection reference](INSPECTION.md) for worker setup,
-access checks and the cross-repository test map.
+Open a private folder, search notes, edit text and sections, and manage shared
+labels. The example uses Django login, server-rendered HTML, SQLite and local
+tracking. It runs without graph, teams, work sessions, DRF endpoints, host
+navigation or a second server. It is for fresh synthetic databases only.
 
-## Local setup
+## Run the example
 
-Use an account with read access to both private repositories. Configure
-Git's HTTPS credential helper before running pip. Do not put tokens in a
-URL, requirements file or shell history. No sibling checkout is required.
-
-Run the following inside a fresh clone of the example integration branch.
-Python 3.12 and 3.15 are exercised. Use a clean environment for each pin.
+Use Python 3.12 or later and a clean checkout. These commands use your
+existing GitHub SSH access for the private dependency. They do not change
+global Git settings. The source pin in requirements.txt is also used by CI.
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-SOURCE_DATE_EPOCH=1704067200 python -m pip install --no-cache-dir -r requirements.txt
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0='url.git@github.com:.insteadOf' \
+  GIT_CONFIG_VALUE_0='https://github.com/' python -m pip install -r requirements.txt -e .
 python manage.py migrate
-python manage.py createsuperuser
-python manage.py runserver
+python manage.py createsuperuser --username local --email local@example.invalid
+python manage.py shell -c "from django.contrib.auth import get_user_model; from beedesk_notes.models import Folder; Folder.objects.get_or_create(name='Notebook',owner=get_user_model().objects.get(username='local'))"
+python manage.py runserver 127.0.0.1:8000
 ```
 
-Open http://localhost:8000/. Stop with Ctrl-C and repeat the last command
-to reuse the same local data. SQLite and a generated Django key live in
-the ignored .local/ directory. Keep them private. This development-only
-host uses synthetic data and ignores deployment database URLs. It has
-no default password, external service requirement or automatic login.
-Use only on loopback. The project API at /api/v1/projects/ requires a
-separately provisioned individual bearer. A superuser account alone
-confers no project access. Legacy public goals are absent.
+Visit http://127.0.0.1:8000/ and sign in. Superuser status gives no folder
+access. Only the assigned owner sees Notebook. Add a note and a section,
+create a label, attach it, and search for the section text. Stop and restart
+the last command to see the saved document. An attached label must be
+unlinked before deletion. This local example stores its key and database
+under `.local/`. Keep them private. Do not use its debug settings in production.
 
-## Accounts and navigation
+## Reproduce the wheels
 
-Use a fresh synthetic installation. Migration installs Django database sessions
-and the API workspace schema through 0012. The host overrides the interactive
-and noninteractive createsuperuser command to provision a confirmed human,
-personal space, creator grant, default project and routine goal together.
-For a regular account run `python manage.py human alice` and enter the password
-twice. To backfill a known human use
-`python manage.py human alice --backfill-confirmed-human`. Backfill is
-idempotent. Neither raw user creation nor sign-in provisions anything.
-
-Sign in and open Personal. From All workspaces, create a shared organization,
-invite an existing username, and have that person accept from their own home
-page. The owner separately selects Grant project access for a member to allow
-view and change on the designated project only. Removal also removes those
-rights. Open two organizations in separate tabs. Each address uses its own
-workspace key and the menu shows a short key suffix to distinguish equal names.
-The Notes link requires a live accessible default. GoOSe lists permitted
-projects. The owner can run setup for an unconfigured workspace. The host
-creates a fresh default with scoped creation rights or reuses the explicit
-binding. Binding a different existing project and goal is a trusted operator
-service in GoOSe, outside the browser controls.
-
-All setup commands are CSRF-protected POSTs bound to login, user and route.
-The host locks the current database login and account and uses trusted Django
-setup services. Read actors and project forms never administer organizations.
-GET navigation and login do not start work sessions. Responses are uncached.
-Tab titles stay generic even while a page is suspended. Workspace, note and
-label names belong in the authorized page body.
-Sign out from the account menu. Protected tabs hide on suspension and recheck
-the current login and page permissions before redisplay. A storage signal carries only a random nonce.
-Visible tabs compare it locally each second to catch missed notifications.
-JavaScript is required for private pages. A same-origin HEAD check returns
-only a status. It runs the same Django view at the same URL and compares
-a signed rendering of the permitted page, including workspace links and
-owner controls. For workspaces it ignores the random create nonce and CSRF mask.
-Editors list only the current workspace and an All workspaces link.
-An unrelated membership change cannot replace the draft or leave a stale
-workspace name in the menu. The editor still revalidates the login,
-project, target and navigation while excluding
-form content and per-intent tokens from the comparison. A concurrent edit
-can therefore reach the version check without silently replacing a draft. A change
-clears the old page before loading fresh HTML. Loss of access yields a
-generic unavailable page. This costs an extra server render and query on
-each check. It does not push remote revocations to an already visible tab.
-The Chromium test dispatches freeze and resume events explicitly because
-a headless browser can acknowledge suspension without emitting them.
-To reset, stop the server and move .local to a private backup outside the
-checkout. Migrate and create new accounts. Keep old snapshots offline.
-
-## Dependency and rollback
-
-This host consumes the upstream package. GoOSe never fetches the host.
-B12 pin on the verified DEV_REFOCUS merge of Goal-Oriented-System/goose-api:
-
-- Git SHA `da180534b4c4f1b0e1b23c4229b1b12f6bf5fbd5`
-- Wheel `goose_api-0.1.0.dev0-py3-none-any.whl`
-- SHA-256 `3de8967b5b224d63f7ab7706059f1a6a7cf64fc1819e4a95e084f15db37aa7d1`
-
-Pip builds from the immutable Git requirement. The fixed timestamp avoids
-a different ZIP header when reproducing the wheel. For a byte-verified
-installation follow [the pinned build instructions](https://github.com/Goal-Oriented-System/goose-api/blob/da180534b4c4f1b0e1b23c4229b1b12f6bf5fbd5/INSTALL.md#reproduce-a-pinned-wheel)
-with the SHA and digest above, then install the checked wheel directly
-in place of the requirements step. CI builds that artifact separately,
-verifies the digest on both sides of the transfer and passes only the
-wheel to the host runner. The built-in Actions token cannot read another private repository.
-An administrator must set the example's Actions secret
-`GOOSE_API_READ_TOKEN` to a fine-grained, read-only Contents token scoped
-only to goose-api. Only the dependency job's checkout uses it. That job
-runs no consumer code, disables credential persistence and exports only
-the checked wheel for one day. The host job has no upstream credential.
-
-This workflow assumes trusted maintainers control same-repository branches
-and workflow edits. Fork PRs cannot run the private job. Do not run
-unreviewed changes to workflow definitions with repository secrets.
-
-On every pin update verify the old SHA is an ancestor of the new SHA
-and the new SHA is on the upstream integration branch. Use
-`git merge-base --is-ancestor OLD NEW` and
-`git merge-base --is-ancestor NEW origin/DEV_REFOCUS` in the trusted
-upstream fetch. Update the single requirements pin, CI and this record
-together. Keep the previous host revision with its wheel and a matching
-local database snapshot. Restore only a compatible pair, preserving
-revocations. The previous host pin was
-`b164386611cf9f18c294e5cc95bde517339b6d17`, SHA-256
-`3de8967b5b224d63f7ab7706059f1a6a7cf64fc1819e4a95e084f15db37aa7d1`.
-
-## Checks
+Use a clean builder with `python -m pip install -r build-requirements.txt`.
+From the Notes checkout, with a separate trusted checkout of goose-api, use
+two new output directories. Supply an exact reviewed Notes commit in
+NOTES_SHA and its reported SHA-256 in NOTES_DIGEST.
 
 ```sh
-python -m pip check
-python manage.py check
-python manage.py makemigrations --check --dry-run
-python manage.py test -v2
-python tests/restart.py
+upstream=038e28f24605c515c2669a47dccbfddd39d38855
+digest=968f017acdd95343c61e5b25ca111c00039f804a179828ffacc32c23fa409a25
+out=$(mktemp -d)
+(cd ../goose-api && bash wheel_tests/build.sh "$upstream" "$out/upstream")
+bash build.sh "$NOTES_SHA" "$out/notes"
+printf '%s  %s\n' "$digest" "$out"/upstream/*.whl | shasum -a 256 -c -
+printf '%s  %s\n' "$NOTES_DIGEST" "$out"/notes/*.whl | shasum -a 256 -c -
 ```
 
-The restart check creates an isolated temporary host, migrates, creates a
-random-password account, runs and stops two loopback servers, and checks the
-account in separate processes. It does not use your workspace database.
-For a disposable PostgreSQL 16 service on loopback install
-`psycopg[binary]>=3.2,<4` separately and set EXAMPLE_TEST_PGPORT and
-EXAMPLE_TEST_PGPASSWORD for its postgres user with test database creation
-rights. Run `python manage.py test --settings=config.postgres_ci -v2`.
+Stop if either digest differs. Versions alone do not identify private
+development builds. Install the two verified local wheel files together in
+a fresh Python environment. Run outside the checkout to exclude source
+imports. No publishing step is required.
 
-For the separate synthetic Chromium walkthrough, install Playwright and
-Chromium in a test environment and run `python tests/browser.py` for workspace access
-and `python tests/document_browser.py` for phone-width document editing,
-a competing bot revision and persistence across restarts. Run
-`python tests/editor_browser.py` for cross-tab draft retention and native
-form submission of worker-authored text. Run
-`python tests/inspection_browser.py` for an unseeded worker interruption,
-handoff, stale save, inspection and correction. Run `python tests/seed_browser.py`
-for the separate optional seed, edits, restart and auditor removal. Each uses
-an isolated copy and a loopback server. Set HOST_PYTHON to the host virtual
-environment's Python if the browser driver runs in a separate environment.
+```sh
+python3 -m venv "$out/venv"
+source "$out/venv/bin/activate"
+python -m pip install "$out"/upstream/*.whl "$out"/notes/*.whl 'psycopg[binary]>=3.2,<4'
+python -m pip check
+mkdir "$out/example"
+git archive "$NOTES_SHA" config templates manage.py tests | tar -x -C "$out/example"
+cd "$out/example"
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python manage.py test tests -v2
+```
+
+For PostgreSQL use a disposable loopback service with database creation
+rights for its test role. Provide EXAMPLE_TEST_PGPORT and
+EXAMPLE_TEST_PGPASSWORD privately. Run
+`python manage.py test tests --settings=config.postgres_ci -v2`.
+For the real restart walkthrough on Python 3.12 install `playwright==1.62.0`,
+set CHROMIUM_BIN to a local Chromium binary or run `playwright install chromium`,
+then run `python tests/restart.py`. The script uses disposable data and a
+temporary login at desktop and narrow widths.
+
+## Embed the wheel
+
+Install `beedesk_notes` (app label `notes`) alongside auth, content types,
+and the upstream tracking app. See config/settings.py for standalone settings.
+Use one transactional default database, Django session, authentication and
+CSRF middleware, request template context and app template discovery. Mount
+`beedesk_notes.urls` under a namespaced parent with `<int:folder_id>` and
+an optional preceding `<slug:scope>`. Folder identity is independent of the
+parent scope. Public note, label and section keys pass through
+`beedesk_notes.links.PublicKey` for routes and label form values. The current
+codec uses canonical UUIDs. The separate Notes Sqids change remains pending.
+Store the internal key and model label in evidence. Never parse a public key
+as authority or reuse a deleted identity.
+
+Choose one trusted NOTES_POLICY class by dotted path. Missing policy denies
+access. The example's OwnerPolicy uses `work_history.apps.StandaloneConfig`
+and `local_write`. An integrated host supplies its own policy and upstream
+session-bound admission. Standalone writes are disabled there. A folder
+with no owner has no standalone grant. Hosts provision folders and own any
+mapping to external data.
+
+- `allowed(actor, folder_id, write=...)` returns True only for present
+  access. Consult current database grants on every call, including after
+  waits. `reader(request, folder_id, scope)` authenticates the browser and
+  checks parent scope. `prepare(actor, folder_id, correction)` supplies an
+  opaque string signed into the form. `writer(request, folder_id, scope, basis)`
+  is a context manager yielding the current actor and trusted command
+  context. Check the login and mapping through commit. Translate denial to
+  PermissionDenied and a changed assignment to NoteError('stale_basis', 409).
+- `admit(actor, folder_id, context, **command)` resolves the authoritative
+  scope and returns a transactional context yielding an operation and fresh
+  flag. The command contains root, revision_model, key, action, command and
+  reason. Preserve current authorization on replay, including the complete
+  saved revision. No request parameter may choose the policy or writer.
+- Call `beedesk_notes.services.apply(actor, folder_id, action, data, key=...,
+  context=..., **targets)` for every mutation. Use COMMANDS for fields and
+  integer versions. Only HTML sets browser=True to preserve native line
+  endings. Retrying the exact command returns its committed result, including
+  after deletion. The result carries operation_id. A real no-op has a
+  revision but no Change. Call read or browse for current content. External
+  atomic blocks and savepoints participate in the same transaction. Direct
+  ORM writes, bulk edits, SQL, other database aliases and client snapshots
+  are unsupported.
+- Select NOTES_BASE_TEMPLATE for navigation. Override `notes/actions.html`
+  in the host template directory for optional links on live records. It
+  receives request, folder, resource and record. Use named routes, check
+  permission before showing a link and again at its destination. See
+  tests/test_access.py. `notes/edit_actions.html` adds host-only editing
+  controls. Both slots are empty by default.
+
+See [the transfer record](TRANSFER.md) for retained host checks and rollback.

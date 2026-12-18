@@ -21,19 +21,14 @@ ROOT_URLCONF = 'config.urls'
 WSGI_APPLICATION = 'config.wsgi.application'
 ASGI_APPLICATION = 'config.asgi.application'
 INSTALLED_APPS = [
-    'apps.desk',
     'django.contrib.auth',
     'django.contrib.contenttypes',
     'django.contrib.sessions',
     'django.contrib.staticfiles',
-    'rest_framework',
-    'api.apps.ApiConfig',
-    'work_history',
-    'apps.notes',
+    'work_history.apps.StandaloneConfig',
+    'beedesk_notes',
 ]
-WORK_HISTORY_ADAPTERS = ('apps.notes.history',)
-NOTES_HISTORY_MASKED_PRINCIPALS = frozenset()
-AUTHENTICATION_BACKENDS = ['api.access.ProjectBackend']
+NOTES_POLICY = 'beedesk_notes.policy.OwnerPolicy'
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -52,18 +47,14 @@ TEMPLATES = [{
     ]},
 }]
 STATIC_URL = '/static/'
-STATICFILES_DIRS = [BASE_DIR / 'static']
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 USE_TZ = True
 TIME_ZONE = 'UTC'
 DATABASES = {'default': {
     'ENGINE': 'django.db.backends.sqlite3',
-    'NAME': DATA_DIR / 'beedesk.sqlite3',
+    'NAME': DATA_DIR / 'standalone.sqlite3',
+    'OPTIONS': {'transaction_mode': 'IMMEDIATE'},
 }}
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'home'
-
-# Explicit local host policy. No group or global user receives a new grant.
-NOTES_HISTORY_AUDITORS = True
-NOTES_HISTORY_HIDDEN = {}
-WORK_HISTORY_BROWSER_ROUTES = ('desk-note', 'desk-label', 'desk-saved')
+NOTES_BASE_TEMPLATE = 'shell.html'
