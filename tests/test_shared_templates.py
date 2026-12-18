@@ -224,4 +224,3 @@ class StandaloneTemplateTests(TestCase):
         response = Client().get(reverse('login'))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'href="/static/notes/notes.css"')
-
