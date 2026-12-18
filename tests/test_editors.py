@@ -1,76 +1,19 @@
-"""HTML transport, retention and target checks on real Notes commands."""
 from itertools import permutations, product
 from uuid import uuid4
 
 from django.test import TestCase
-from django.urls import reverse
 from django.utils.html import escape
 
-from api.graph import write_node
-from api.identity import authenticate_bearer, issue_credential
-from api.models import WorkSession
-from api.sessions import open_session
-from api.workspaces import create_shared, invite, join, revoke
-from apps.notes.editor import EditForm
-from apps.notes.models import Label, Note, NoteSection
-from apps.notes.services import apply
+from beedesk_notes.editor import EditForm
+from beedesk_notes.models import Label, Note, NoteSection
+from beedesk_notes.services import apply
 from work_history.models import Change, Operation
-from .test_documents import Documents, User
+from .test_documents import Documents
 
 
 class Editors(Documents, TestCase):
-    def setUp(self):
-        super().setUp()
-        self.actor = authenticate_bearer(issue_credential(self.user)[1])
-        self.session, _ = open_session(self.actor, self.pid, 'seed', goal_id='routine', based_on_rev=1,
-                                       brief='Seed', instruction='Prepare', source='human', expected_seconds=600)
-
     def seed(self, action, data, **targets):
-        return apply(self.actor, self.pid, self.session.pk, action, data,
-                     key=uuid4().hex, **targets)['result']
-
-    def test_editor_navigation_and_target_lifetime(self):
-        nid = self.seed('create_note', dict(title='First'))['id']
-        part = self.seed('add_section', dict(body='Text', version=1), note_id=nid)['sections'][0]['id']
-        label = self.seed('create_label', dict(name='Label'))['id']
-        routes = [('create_note',), ('create_label',), ('edit_note', nid), ('delete_note', nid),
-                  ('membership', nid), ('rename_label', label), ('delete_label', label),
-                  ('add_section', nid), ('edit_section', nid, part), ('delete_section', nid, part)]
-        paths = [reverse('documents:' + route[0], args=[self.space.key, self.pid, *route[1:]])
-                 for route in routes]
-        paths.append(paths[2] + '?correction=1')
-        owner = User.objects.create_user('elsewhere')
-        org = create_shared(owner, 'Other private space')
-
-        def proofs():
-            for path in paths:
-                response = self.client.get(path)
-                self.assertNotContains(response, org.name)
-                self.assertContains(response, 'All workspaces')
-                check = response.context['login_check']
-                yield dict(HTTP_X_DESK_PAGE=check['binding'], HTTP_X_DESK_STAMP=check['stamp'])
-
-        def verify(headers, expected):
-            for path, proof, code in zip(paths, headers, expected, strict=True):
-                with self.subTest(path=path, code=code):
-                    self.assertEqual(self.client.head(path, **proof).status_code, code)
-
-        original = list(proofs())
-        join(self.user, org.pk, invite(owner, org.pk, self.user).pk)
-        verify(original, [204] * len(paths))
-        joined = list(proofs())
-        revoke(owner, org.pk, self.user)
-        verify(joined, [204] * len(paths))
-        self.clock(2, 3)
-        self.seed('delete_section', dict(version=2), note_id=nid, section_id=part)
-        verify(original, [204] * 8 + [404, 404, 204])
-        self.seed('delete_note', dict(version=3), note_id=nid)
-        self.seed('delete_label', dict(version=1), label_id=label)
-        verify(original, [204, 204] + [404] * 9)
-        self.clock(2, 6)
-        self.client.logout()
-        self.client.force_login(self.user)
-        verify(original, [403] * len(paths))
+        return apply(self.user, self.pid, action, data, key=uuid4().hex, **targets)['result']
 
     def test_note_edits_preserve_untouched_fields_and_exact_evidence(self):
         for separator, edit_title, edit_body in product(('\r', '\n', '\r\n', '\n\r\r\n'), (False, True), (False, True)):
@@ -88,7 +31,7 @@ class Editors(Documents, TestCase):
                 op = Operation.objects.latest('pk')
                 self.assertEqual((op.revision.before, op.revision.after), (before, expected))
                 self.assertEqual(op.changes.count(), int(edit_title or edit_body))
-        self.clock(3, 32)
+        self.receipts(32)
 
     def test_label_and_section_noops_then_real_edits(self):
         for separator in ('\r', '\n', '\r\n', '\r\n\n\r'):
@@ -111,7 +54,7 @@ class Editors(Documents, TestCase):
                 self.assertEqual(NoteSection.objects.get(pk=sid).body, 'Changed\ntext')
                 self.assertEqual(Label.objects.get(pk=label['id']).name, 'Changed\nname')
                 self.assertEqual(Note.objects.get(pk=note['id']).body, value)
-                # Bearer commands can still change just the encoding of a line break.
+                # Direct commands can still change just the encoding of a line break.
                 explicit = self.seed('rename_label', dict(version=2, name='Changed\r\nname'), label_id=label['id'])
                 self.assertEqual((explicit['name'], explicit['version']), ('Changed\r\nname', 3))
 
@@ -132,14 +75,14 @@ class LabelDrafts(Documents, TestCase):
 
     def label(self, name):
         self.save('create_label', name=name)
-        return Label.objects.get(project=self.project, name=name).pk
+        return Label.objects.get(folder=self.folder, name=name).pk
 
     def rejected(self, note, submission, *, status=409, hidden=(), selected=()):
         def state():
             note.refresh_from_db()
-            self.project.refresh_from_db()
+            self.folder.refresh_from_db()
             return (note.version, note.title, note.body, set(note.labels.values_list('pk', flat=True)),
-                    self.project.head_rev, WorkSession.objects.count(), Operation.objects.count(), Change.objects.count())
+                    Operation.objects.count(), Change.objects.count())
 
         before = state()
         response = self.client.post(*submission)
@@ -172,7 +115,7 @@ class LabelDrafts(Documents, TestCase):
                 data = dict(submission[1], reason=reason)
                 self.rejected(note, (submission[0], data), hidden=[lost, 'Vanished'],
                               status=400 if len(reason) > 500 else 409)
-        self.clock(2, 3)
+        self.receipts(3)
 
     def test_missing_selection_never_becomes_an_unlink_or_partial_save(self):
         note = self.create()
@@ -189,17 +132,17 @@ class LabelDrafts(Documents, TestCase):
             with self.subTest(invalid=invalid):
                 self.rejected(note, (url, dict(fields, label_ids=invalid)), status=400,
                               hidden=[lost, 'Gone'], selected=[free] if free in invalid else [])
-        self.clock(2, 6)
+        self.receipts(6)
         # Deliberately clearing from a fresh editor still works.
         fresh = self.form('membership', note.pk)
         self.assertNotEqual(fresh[1]['intent'], fields['intent'])
         self.assertEqual(self.client.post(*fresh).status_code, 302)
         self.assertFalse(note.labels.exists())
-        self.clock(2, 7)
+        self.receipts(7)
 
     def test_foreign_and_stale_choices(self):
-        personal = self.space
-        self.shared()
+        personal = self.folder
+        self.another()
         foreign = self.label('Foreign')
         self.select(personal)
         note = self.create()
@@ -212,31 +155,7 @@ class LabelDrafts(Documents, TestCase):
             page = self.rejected(note, submission, hidden=[foreign, 'Foreign', 'Local'], selected=[local])
             self.assertContains(page, 'Current', status_code=409)
             self.assertContains(page, 'Based on version 1', status_code=409)
-        self.clock(2, 4)
-
-    def test_deleted_choice_replay_and_revocation(self):
-        org = self.shared()
-        guest = self.member('editor')
-        self.project.teamgrant_set.get(permission__codename='change_project').team.members.add(guest)
-        note = self.create()
-        label = self.label('Removed')
-        self.client.force_login(guest)
-        saved, failed = [self.form('membership', note.pk, label_ids=[label], reason=self.reason) for _ in range(2)]
-        original = self.client.post(*saved)
-        self.assertEqual(original.status_code, 302)
-        self.save('membership', note.pk)
-        self.save('delete_label', label)
-        self.assertEqual(self.client.post(*saved).url, original.url)
-        changed = (saved[0], dict(saved[1], reason='Different'))
-        self.rejected(note, changed, hidden=[label, 'Removed'])
-        page = self.rejected(note, failed, hidden=[label, 'Removed'])
-        proof = page.context['login_check']
-        revoke(self.user, org.pk, guest)
-        self.assertEqual(self.client.head(proof['url'], HTTP_X_DESK_PAGE=proof['binding'],
-                         HTTP_X_DESK_STAMP=proof['stamp']).status_code, 403)
-        for submission in (saved, failed):
-            self.assertNotContains(self.client.post(*submission), 'Keep', status_code=403)
-        self.clock(3, 5)
+        self.receipts(4)
 
 
 class Reconciliation(Documents, TestCase):
@@ -288,14 +207,6 @@ class Reconciliation(Documents, TestCase):
         self.assertIn('readonly', main)
         return response
 
-    def test_stale_assignment_all_editors(self):
-        forms = list(self.submissions())
-        write_node(self.user, self.project, 'routine', value='New instruction')
-        for submission in forms:
-            with self.subTest(url=submission[0]):
-                self.conflict(submission, 'assignment changed')
-        self.clock(3, 3)
-
     def test_stale_versions_all_existing_targets(self):
         forms = list(self.submissions())
         self.save('edit_section', self.note.pk, self.section.pk, body='Concurrent')
@@ -304,7 +215,7 @@ class Reconciliation(Documents, TestCase):
             if data['version']:
                 with self.subTest(url=url):
                     self.conflict((url, data), 'document changed')
-        self.clock(2, 5)
+        self.receipts(5)
 
     def test_changed_retry_then_exact_replay(self):
         url, data = self.form('create_note', title='New', body='Original')
@@ -312,7 +223,7 @@ class Reconciliation(Documents, TestCase):
         self.assertEqual(result.status_code, 302)
         self.conflict((url, dict(data, reason=self.reason)), 'different change')
         self.assertEqual(self.client.post(url, data).url, result.url)
-        self.clock(2, 4)
+        self.receipts(4)
 
     def test_linked_deletion_then_fresh_confirmation(self):
         self.save('create_note', title='Other', body='')
@@ -323,7 +234,7 @@ class Reconciliation(Documents, TestCase):
             rejected = self.form('delete_label', self.label.pk, reason=self.reason)
             self.conflict(rejected, 'still linked')
             self.save('membership', note.pk)
-        self.clock(2, 8)
+        self.receipts(8)
         self.label.refresh_from_db()
         self.assertEqual(self.label.version, 1)
         fresh = self.form('delete_label', self.label.pk, reason=self.reason)
@@ -332,7 +243,7 @@ class Reconciliation(Documents, TestCase):
         self.assertEqual(result.status_code, 302)
         self.assertEqual(self.client.post(*fresh).url, result.url)
         self.assertFalse(Label.objects.exists())
-        self.clock(2, 9)
+        self.receipts(9)
 
     def test_correctable_errors_keep_the_editable_command(self):
         corrected = None
@@ -348,7 +259,7 @@ class Reconciliation(Documents, TestCase):
                 self.assertNotIn('readonly', main)
                 if 'label_ids' in data:
                     corrected = (url, data)
-        self.clock(2, 3)
+        self.receipts(3)
         self.assertEqual(self.client.post(*corrected).status_code, 302)
         self.assertEqual(self.note.labels.get(), self.label)
-        self.clock(2, 4)
+        self.receipts(4)

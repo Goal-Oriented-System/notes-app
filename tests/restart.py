@@ -1,5 +1,4 @@
-"""Exercise real processes with a private copy of only the host source."""
-
+"""Two real server processes against one private, temporary installation."""
 import os
 import secrets
 import shutil
@@ -7,56 +6,126 @@ import socket
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.error import URLError
 from urllib.request import urlopen
 
-ROOT = Path(__file__).resolve().parents[1]
+from playwright.sync_api import expect, sync_playwright
+
+
+@contextmanager
+def runserver(directory):
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        address = f'127.0.0.1:{sock.getsockname()[1]}'
+    base = 'http://' + address
+    server = subprocess.Popen([sys.executable, 'manage.py', 'runserver', address, '--noreload'], cwd=directory)
+    try:
+        for _ in range(80):
+            try:
+                with urlopen(base, timeout=2):
+                    break
+            except URLError:
+                time.sleep(.2)
+        else:
+            raise RuntimeError('Django never became ready')
+        yield base
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+
+
+def journey(browser, directory, password, width):
+    def login(base):
+        page = browser.new_page(viewport={'width': width, 'height': 840})
+        page.goto(base)
+        page.get_by_label('Username').fill('local')
+        page.get_by_label('Password').fill(password)
+        page.get_by_role('button', name='Sign in').click()
+        page.get_by_role('link', name='Notebook').click()
+        return page
+
+    def click(text):
+        page.get_by_role('link', name=text, exact=True).click()
+
+    def save(button='Save changes'):
+        page.get_by_role('button', name=button, exact=True).click()
+
+    with runserver(directory) as base:
+        page = login(base)
+        click('+ New note')
+        page.get_by_label('Title').fill('Meeting log')
+        page.get_by_label('Text', exact=True).fill('Agenda')
+        save('Create note')
+        click('+ Add section')
+        page.get_by_label('Text', exact=True).fill('Decision')
+        save()
+        click('Edit section')
+        page.get_by_label('Text', exact=True).fill('Approved today')
+        save()
+        click('← Notes')
+        click('Labels')
+        click('+ New label')
+        page.get_by_label('Label name').fill('Initial')
+        save('Create label')
+        click('Rename')
+        page.get_by_label('Label name').fill('Reviewed')
+        save()
+        click('← Notes')
+        page.get_by_role('link', name='Meeting log').click()
+        click('Choose labels')
+        page.get_by_label('Reviewed').check()
+        save()
+        expect(page.locator('.chip')).to_have_text('Reviewed')
+        page.close()
+
+    with runserver(directory) as base:
+        page = login(base)
+        page.get_by_label('Search notes').fill('Approved today')
+        save('Search')
+        page.get_by_role('link', name='Meeting log').click()
+        expect(page.locator('.chip')).to_have_text('Reviewed')
+        expect(page.locator('.part .prose')).to_have_text('Approved today')
+        expect(page.locator('main')).not_to_contain_text('History')
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        click('Delete note')
+        save('Confirm deletion')
+        expect(page.locator('main')).to_contain_text('No notes')
+        click('Labels')
+        click('Delete')
+        save('Confirm deletion')
+        expect(page.locator('main')).to_contain_text('No labels')
+        page.close()
 
 
 def exercise(directory):
-    for name in ('apps', 'config', 'templates', 'static'):
-        shutil.copytree(ROOT / name, directory / name, ignore=shutil.ignore_patterns('__pycache__'))
-    shutil.copy(ROOT / 'manage.py', directory)
-    env = {k: v for k, v in os.environ.items() if k in ('PATH', 'HOME', 'SYSTEMROOT', 'LANG')}
-    env['DATABASE_URL'] = 'invalid://must-be-ignored'
+    root = Path(__file__).resolve().parents[1]
+    for name in ('config', 'templates'):
+        shutil.copytree(root / name, directory / name, ignore=shutil.ignore_patterns('__pycache__'))
+    shutil.copy(root / 'manage.py', directory)
     cmd = [sys.executable, 'manage.py']
-
-    def run(*args, **extra):
-        subprocess.run([*cmd, *args], cwd=directory, env={**env, **extra}, check=True)
-
-    run('migrate', '--noinput', '--verbosity=0')
-    run('createsuperuser', '--noinput', '--username', 'local', '--email', 'local@example.invalid',
-        DJANGO_SUPERUSER_PASSWORD=secrets.token_urlsafe())
-    for _ in range(2):
-        run('migrate', '--noinput', '--verbosity=0')
-        with socket.socket() as sock:
-            sock.bind(('127.0.0.1', 0))
-            address = '127.0.0.1:%d' % sock.getsockname()[1]
-        server = subprocess.Popen([*cmd, 'runserver', address, '--noreload'], cwd=directory, env=env)
+    subprocess.run(cmd + ['migrate', '--noinput', '-v0'], cwd=directory, check=True)
+    password = secrets.token_urlsafe()
+    seed = """import os
+from django.contrib.auth import get_user_model
+from beedesk_notes.models import Folder
+user = get_user_model().objects.create_user('local', password=os.environ['DEMO_PASSWORD'])
+Folder.objects.create(name='Notebook', owner=user)
+"""
+    subprocess.run(cmd + ['shell', '-c', seed], cwd=directory, check=True,
+                   env={**os.environ, 'DEMO_PASSWORD': password})
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_BIN'))
         try:
-            deadline = time.monotonic() + 20
-            while True:
-                if server.poll() is not None:
-                    raise RuntimeError('runserver exited before serving the home page')
-                try:
-                    with urlopen('http://' + address + '/', timeout=2) as response:
-                        if response.status != 200 or b'BeeDesk' not in response.read():
-                            raise AssertionError('Unexpected landing page')
-                    break
-                except URLError:
-                    if time.monotonic() >= deadline:
-                        raise
-                    time.sleep(0.2)
+            for width in (1280, 375):
+                journey(browser, directory, password, width)
+                print(f'Chromium restart and document lifecycle passed at {width}px.')
         finally:
-            server.terminate()
-            server.wait(timeout=10)
-        run('shell', '-c', 'from django.contrib.auth import get_user_model; '
-            'get_user_model().objects.get(username="local", is_superuser=True)')
+            browser.close()
 
 
 if __name__ == '__main__':
     with TemporaryDirectory() as temp:
         exercise(Path(temp))
-    print('Two server starts, one persisted account.')

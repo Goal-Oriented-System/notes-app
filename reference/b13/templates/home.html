@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block content %}
+{% if not current %}
+<p class="tag">Your account</p><h1>Workspaces</h1>
+{% for org, action in invites %}
+<form action="{{ action.url }}" method="post" class="row">{% include 'binding.html' %}Invitation to {{ org.name }} <button>Accept invitation</button></form>
+{% endfor %}
+<section>{% for space in spaces %}
+<a class="row" href="{% url 'workspace' space.key %}"><strong>{{ space.name }}</strong><small>{{ space.get_kind_display }} · {{ space.key|slice:"-6:" }} ↗</small></a>
+{% empty %}Ask the local operator to set up your personal workspace.{% endfor %}</section>
+<h2>New shared workspace</h2>
+<form action="{{ create.url }}" method="post">{% include 'binding.html' with action=create %}
+<label for="name">Organization name</label><div class="line"><input id="name" name="name" maxlength="120" required><button>Create workspace</button></div></form>
+{% else %}
+<p class="tag"><a href="{% url 'workspace' current.key %}">{{ current.name }}</a> / {{ current.key|slice:"-6:" }}</p>
+{% if section == 'workspace' %}
+<h1>{{ current.name }}</h1>
+{% if routine %}<a href="{% url 'desk-notes' current.key %}" class="row"><strong>Notes</strong><span>Open notes →</span></a>{% endif %}
+{% if projects %}<a href="{% url 'desk-projects' current.key %}" class="row"><strong>GoOSe</strong><span>View projects →</span></a>{% else %}<p>No projects available. Ask the owner for access.</p>{% endif %}
+{% if setup %}<form action="{{ setup.url }}" method="post">{% include 'binding.html' with action=setup %}<button>Set up workspace</button></form>{% endif %}
+{% if invite %}
+<h2>Members</h2>
+<form method="post" action="{{ invite.url }}">{% include 'binding.html' with action=invite %}
+<label for="username">Invite by account name</label><div class="line"><input required id="username" name="username" maxlength="150"><button>Invite</button></div></form>
+<p>Joining gives membership only. Grant editing access separately for the default project.</p>
+{% for account, remove, grant in people %}
+<div class="row">{{ account.username }}
+{% if grant %}<form action="{{ grant.url }}" method="post">{% include 'binding.html' with action=grant %}<button>Grant project access</button></form>{% endif %}
+<form action="{{ remove.url }}" method="post">{% include 'binding.html' with action=remove %}<button class="quiet">Remove member</button></form></div>
+{% endfor %}
+{% for account, action in pending %}
+<form action="{{ action.url }}" method="post" class="row">{% include 'binding.html' %}{{ account.username }} · Invited <button class="quiet">Cancel invitation</button></form>
+{% endfor %}
+{% endif %}
+{% elif section == 'projects' %}
+<h1>GoOSe projects</h1>
+{% for project in projects %}<a class="row" href="{% url 'audit:project' current.key project.pk %}"><strong>{{ project.title }}</strong><small>Revision {{ project.head_rev }}</small></a>{% endfor %}
+{% else %}
+{% include "notes/documents.html" %}
+{% endif %}
+{% endif %}
+{% endblock %}

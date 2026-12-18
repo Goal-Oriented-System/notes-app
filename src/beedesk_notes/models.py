@@ -4,6 +4,7 @@ import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+from django.conf import settings
 from django.db import models, transaction
 
 from work_history.models import Evidence
@@ -28,7 +29,7 @@ def _service_writes():
 def _require_service():
     grant = _writing.get()
     if not grant or transaction.get_connection() not in grant:
-        raise RuntimeError('Use apps.notes.services.apply for mutations')
+        raise RuntimeError('Use beedesk_notes.services.apply for mutations')
 
 
 class NotesQuerySet(models.QuerySet):
@@ -62,20 +63,25 @@ class NotesRow(models.Model):
         return super().delete(**kwargs)
 
 
-class Label(NotesRow, TrackableMixin):
-    tracking_relations = {'notes': 'exclude', 'notelabel': 'exclude', 'project': 'exclude'}
+class Folder(models.Model):
+    name = models.CharField(max_length=120)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
 
-    project = models.ForeignKey('api.Project', on_delete=models.PROTECT)
+
+class Label(NotesRow, TrackableMixin):
+    tracking_relations = {'notes': 'exclude', 'notelabel': 'exclude', 'folder': 'exclude'}
+
+    folder = models.ForeignKey(Folder, on_delete=models.PROTECT)
     name = models.CharField(max_length=120)
     version = models.PositiveBigIntegerField(default=1)
 
 
 class Note(NotesRow, TrackableMixin):
     tracking_relations = {
-        'sections': 'owned', 'labels': 'membership', 'notelabel': 'exclude', 'project': 'exclude',
+        'sections': 'owned', 'labels': 'membership', 'notelabel': 'exclude', 'folder': 'exclude',
     }
 
-    project = models.ForeignKey('api.Project', on_delete=models.PROTECT)
+    folder = models.ForeignKey(Folder, on_delete=models.PROTECT)
     title = models.CharField(max_length=200)
     body = models.TextField(blank=True)
     version = models.PositiveBigIntegerField(default=1)
