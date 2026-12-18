@@ -1,6 +1,8 @@
 from itertools import permutations, product
 from html import unescape
-from html.parser import HTMLParser
+import json
+from pathlib import Path
+import subprocess
 from uuid import uuid4
 from django.test import TestCase
 from django.urls import reverse
@@ -13,33 +15,10 @@ from .test_documents import Documents, context, label_keys
 
 
 def textarea_values(source):
-    class Textareas(HTMLParser):
-        def __init__(self):
-            super().__init__(convert_charrefs=True)
-            self.current = None
-            self.values = {}
-
-        def handle_starttag(self, tag, attrs):
-            if tag == 'textarea':
-                self.current = dict(attrs).get('name')
-                self.values[self.current] = ''
-
-        def handle_data(self, data):
-            if self.current is not None:
-                self.values[self.current] += data
-
-        def handle_endtag(self, tag):
-            if tag == 'textarea':
-                self.current = None
-
-    parser = Textareas()
-    parser.feed(source)
-    parser.close()
-    values = {}
-    for name, value in parser.values.items():
-        value = value.replace('\r\n', '\n').replace('\r', '\n')
-        values[name] = value[1:] if value.startswith('\n') else value
-    return values
+    script = Path(__file__).with_name('html5_textareas.js')
+    return json.loads(subprocess.run(
+        ['node', str(script)], input=source, text=True, capture_output=True, check=True,
+    ).stdout)
 
 
 class Editors(Documents, TestCase):

@@ -3,6 +3,7 @@
   "name": "notes-template-tests",
   "version": "1.0.0",
   "devDependencies": {
-    "nunjucks": "3.2.4"
+    "nunjucks": "3.2.4",
+    "parse5": "7.3.0"
   }
 }
