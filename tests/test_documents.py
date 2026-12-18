@@ -1,13 +1,19 @@
 from itertools import product
+from uuid import UUID
 
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
+from beedesk_notes.keys import LabelKey
 from beedesk_notes.models import Folder, Label, Note, NoteSection, Revision
 from work_history.models import Operation
 
 User = get_user_model()
+
+
+def label_keys(ids):
+    return [LabelKey().to_url(pk) if isinstance(pk, UUID) else pk for pk in ids]
 
 
 class Documents:
@@ -28,6 +34,8 @@ class Documents:
         return folder
 
     def form(self, action, *args, correction=False, **values):
+        if 'label_ids' in values:
+            values['label_ids'] = label_keys(values['label_ids'])
         url = reverse('documents:' + action, args=[self.pid, *args])
         if correction:
             url += '?correction=1'
