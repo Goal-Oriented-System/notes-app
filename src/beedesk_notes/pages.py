@@ -21,6 +21,7 @@ def page(request, actor, folder_id, template, *, status=200, write=False, **valu
                    static_url=staticfiles_storage.url('notes/notes.css'),
                    base_template=getattr(settings, 'NOTES_BASE_TEMPLATE', 'notes/base.html'))
     response = TemplateResponse(request, template, context, status=status, using='jinja2')
+    response.render()
     require_folder(actor, folder_id, write=write)
     return response
 
@@ -68,7 +69,7 @@ def documents(request, folder_id, scope=None, note_id=None, section='notes'):
         notes = values['notes']
         values['has_notes'] = notes.paginator.count > 0
         values['note_rows'] = [dict(item=item, url=link(request, 'detail', item['id']),
-                                    preview=item['snippet'][:137] + ('...' if len(item['snippet']) > 140 else ''))
+                                    preview=item['snippet'][:140] + ('...' if len(item['snippet']) > 140 else ''))
                                for item in notes]
         count = notes.paginator.count
         values['note_count_label'] = f"{count} note{'s' if count != 1 else ''}"

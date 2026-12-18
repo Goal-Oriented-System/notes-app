@@ -1,13 +1,45 @@
 from itertools import permutations, product
 from html import unescape
+from html.parser import HTMLParser
 from uuid import uuid4
 from django.test import TestCase
+from django.urls import reverse
 
 from beedesk_notes.editor import EditForm
 from beedesk_notes.models import Label, Note, NoteSection
 from beedesk_notes.services import apply
 from work_history.models import Change, Operation
 from .test_documents import Documents, context, label_keys
+
+
+def textarea_values(source):
+    class Textareas(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.current = None
+            self.values = {}
+
+        def handle_starttag(self, tag, attrs):
+            if tag == 'textarea':
+                self.current = dict(attrs).get('name')
+                self.values[self.current] = ''
+
+        def handle_data(self, data):
+            if self.current is not None:
+                self.values[self.current] += data
+
+        def handle_endtag(self, tag):
+            if tag == 'textarea':
+                self.current = None
+
+    parser = Textareas()
+    parser.feed(source)
+    parser.close()
+    values = {}
+    for name, value in parser.values.items():
+        value = value.replace('\r\n', '\n').replace('\r', '\n')
+        values[name] = value[1:] if value.startswith('\n') else value
+    return values
 
 
 class Editors(Documents, TestCase):
@@ -31,6 +63,43 @@ class Editors(Documents, TestCase):
                 self.assertEqual((op.revision.before, op.revision.after), (before, expected))
                 self.assertEqual(op.changes.count(), int(edit_title or edit_body))
         self.receipts(32)
+
+    def test_browser_textarea_noop_and_sibling_edit_preserve_evidence(self):
+        self.save('create_note', title='\nTitle', body='\r\nBody\n')
+        note = Note.objects.get(folder=self.folder)
+        original = (note.title, note.body)
+        url = reverse('documents:edit_note', args=[self.pid, note.pk])
+
+        def browser_submission(**changes):
+            response = self.client.get(url)
+            values = textarea_values(response.content.decode())
+            self.assertEqual(values['title'], original[0])
+            self.assertEqual(values['body'], original[1])
+            data = dict(context(response)['fields'],
+                        csrfmiddlewaretoken=self.client.cookies['csrftoken'].value)
+            data.update(values)
+            data.update(changes)
+            posted = self.client.post(url, data)
+            self.assertEqual(posted.status_code, 302)
+
+        browser_submission()
+        note.refresh_from_db()
+        self.assertEqual((note.title, note.body), original)
+        operation = Operation.objects.latest('pk')
+        self.assertEqual((operation.revision.before, operation.revision.after),
+                         ({'id': str(note.pk), 'title': original[0], 'body': original[1],
+                           'version': 1, 'labels': [], 'sections': []},
+                          {'id': str(note.pk), 'title': original[0], 'body': original[1],
+                           'version': 1, 'labels': [], 'sections': []}))
+        self.assertFalse(operation.changes.exists())
+
+        browser_submission(title='Sibling title')
+        note.refresh_from_db()
+        self.assertEqual((note.title, note.body), ('Sibling title', original[1]))
+        operation = Operation.objects.latest('pk')
+        self.assertEqual(operation.revision.before['body'], original[1])
+        self.assertEqual(operation.revision.after['body'], original[1])
+        self.assertEqual(operation.changes.count(), 1)
 
     def test_label_and_section_noops_then_real_edits(self):
         for separator in ('\r', '\n', '\r\n', '\r\n\n\r'):
