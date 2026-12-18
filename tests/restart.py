@@ -39,7 +39,7 @@ def runserver(directory):
 
 def journey(browser, directory, password, width):
     def login(base):
-        page = browser.new_page(viewport={'width': width, 'height': 840})
+        page = browser.new_context(viewport={'width': width, 'height': 840}).new_page()
         page.set_default_timeout(5000)
         page.goto(base)
         page.get_by_label('Username').fill('local')
@@ -90,7 +90,7 @@ def journey(browser, directory, password, width):
         page.get_by_label('Reviewed').check()
         save()
         expect(page.locator('.chip')).to_have_text('Reviewed')
-        page.close()
+        page.context.close()
 
     with runserver(directory) as base:
         page = login(base)
@@ -108,7 +108,7 @@ def journey(browser, directory, password, width):
         click('Delete')
         save('Confirm deletion')
         expect(page.locator('main')).to_contain_text('No labels')
-        page.close()
+        page.context.close()
 
 
 def exercise(directory):
