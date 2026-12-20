@@ -1,3 +1,5 @@
+import hashlib
+import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Event
@@ -125,6 +127,8 @@ class Commands(Example, TestCase):
             command.delete,
             lambda: StandaloneCommand.objects.filter(pk=command.pk).update(fingerprint='changed'),
             lambda: StandaloneCommand.objects.filter(pk=command.pk).delete(),
+            lambda: StandaloneCommand._base_manager.filter(pk=command.pk).update(fingerprint='changed'),
+            lambda: StandaloneCommand._base_manager.filter(pk=command.pk).delete(),
         ):
             with self.assertRaises(RuntimeError), transaction.atomic():
                 attempt()
@@ -135,6 +139,8 @@ class Commands(Example, TestCase):
             identity.delete,
             lambda: StandaloneIdentity.objects.filter(pk=identity.pk).update(object_id='changed'),
             lambda: StandaloneIdentity.objects.filter(pk=identity.pk).delete(),
+            lambda: StandaloneIdentity._base_manager.filter(pk=identity.pk).update(object_id='changed'),
+            lambda: StandaloneIdentity._base_manager.filter(pk=identity.pk).delete(),
         ):
             with self.assertRaises(RuntimeError), transaction.atomic():
                 attempt()
@@ -153,6 +159,32 @@ class Commands(Example, TestCase):
                 NoteError, 'identity_reused'):
             self.write('create_note', title='Cannot reuse reserved ID')
         self.assertFalse(Note.objects.filter(pk=original['id']).exists())
+
+    def test_replays_standalone_command_fingerprint_from_notes_22(self):
+        key = 'notes-22-replay'
+        data = {'title': 'Saved in Notes 22', 'body': 'Keep this note'}
+        commands_before = StandaloneCommand.objects.count()
+        notes_before = Note.objects.filter(folder_id=self.pid).count()
+        original = self.write('create_note', key=key, **data.copy())
+        command = StandaloneCommand.objects.get(
+            key_digest=hashlib.sha256(key.encode()).hexdigest(), action='notes.create_note')
+
+        # Notes #22 fingerprinted this exact command shape. #23 uses `scope`
+        # internally, but an installed standalone journal still stores `folder`.
+        legacy_command = dict(folder=self.pid, browser=False, targets={}, data=data)
+        material = ['notes.note', '', legacy_command]
+        fingerprint = hashlib.sha256(json.dumps(
+            material, sort_keys=True, separators=(',', ':'), allow_nan=False
+        ).encode()).hexdigest()
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f'UPDATE {connection.ops.quote_name(StandaloneCommand._meta.db_table)} '
+                'SET fingerprint = %s WHERE id = %s', [fingerprint, command.pk])
+
+        replay = self.write('create_note', key=key, **data.copy())
+        self.assertEqual(replay, original)
+        self.assertEqual(StandaloneCommand.objects.count(), commands_before + 1)
+        self.assertEqual(Note.objects.filter(folder_id=self.pid).count(), notes_before + 1)
 
     def test_standalone_journal_creation_requires_integration_reservation(self):
         command_values = dict(folder=self.folder, actor=self.user, key_digest='a' * 64,

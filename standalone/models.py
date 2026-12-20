@@ -143,6 +143,7 @@ class StandaloneCommand(models.Model):
 
     class Meta:
         app_label = 'notes'
+        base_manager_name = 'objects'
         constraints = [
             models.UniqueConstraint(fields=['folder', 'actor', 'action', 'key_digest'],
                                     name='notes_local_command_key'),
@@ -157,6 +158,7 @@ class StandaloneIdentity(models.Model):
 
     class Meta:
         app_label = 'notes'
+        base_manager_name = 'objects'
         constraints = [
             models.UniqueConstraint(fields=['model_label', 'object_id'], name='notes_local_identity_unique'),
         ]

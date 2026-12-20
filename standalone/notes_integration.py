@@ -56,6 +56,9 @@ class StandaloneIntegration:
         fingerprint = hashlib.sha256(encoded.encode()).hexdigest()
         legacy_command = dict(command)
         legacy_command['folder'] = legacy_command.pop('scope')
+        standalone_command = json.dumps([root._meta.label_lower, reason, legacy_command],
+                                        sort_keys=True, separators=(',', ':'), allow_nan=False)
+        standalone_fingerprint = hashlib.sha256(standalone_command.encode()).hexdigest()
         legacy = json.dumps([[root._meta.label_lower, 'notes.revision'], reason, legacy_command],
                             sort_keys=True, separators=(',', ':'), allow_nan=False)
         legacy_fingerprint = hashlib.sha256(legacy.encode()).hexdigest()
@@ -69,7 +72,7 @@ class StandaloneIntegration:
                 defaults=dict(fingerprint=fingerprint, action=action, reason=reason,
                               root_model=root._meta.label_lower),
             )
-            if row.fingerprint not in {fingerprint, legacy_fingerprint} or row.action != action:
+            if row.fingerprint not in {fingerprint, standalone_fingerprint, legacy_fingerprint} or row.action != action:
                 raise IntegrationError('idempotency_conflict', 409)
             if not self._authorized(actor, scope_id):
                 raise PermissionDenied
