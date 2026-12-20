@@ -154,6 +154,26 @@ class Commands(Example, TestCase):
             self.write('create_note', title='Cannot reuse reserved ID')
         self.assertFalse(Note.objects.filter(pk=original['id']).exists())
 
+    def test_standalone_journal_creation_requires_integration_reservation(self):
+        command_values = dict(folder=self.folder, actor=self.user, key_digest='a' * 64,
+                              fingerprint='b' * 64, action='notes.create_note')
+        identity_values = dict(model_label='notes.note', object_id=str(uuid4()))
+        for model, values in ((StandaloneCommand, command_values), (StandaloneIdentity, identity_values)):
+            attempts = (
+                lambda: model.objects.create(**values),
+                lambda: model.objects.get_or_create(**values),
+                lambda: model.objects.update_or_create(defaults={}, **values),
+                lambda: model.objects.bulk_create([model(**values)]),
+                lambda: model.objects._reserve(None, **values),
+                lambda: model(**values).save(),
+            )
+            for attempt in attempts:
+                with self.assertRaises(RuntimeError), transaction.atomic():
+                    attempt()
+
+        self.assertEqual(StandaloneCommand.objects.count(), 3)
+        self.assertFalse(StandaloneIdentity.objects.exists())
+
     def test_no_implicit_or_alternate_admission(self):
         with self.settings(NOTES_POLICY=None), self.assertRaises(PermissionDenied):
             self.write('create_label', name='Denied')

@@ -9,7 +9,7 @@ from django.db import transaction
 
 from beedesk_notes.integration import IntegrationError
 from beedesk_notes.model_resolution import get_command_model, get_identity_model
-from config.models import _finalize_command_once
+from config.models import _JOURNAL_RESERVATION_KEY, _finalize_command_once
 
 
 class _Receipt:
@@ -31,7 +31,8 @@ class StandaloneIntegration:
 
     def protect_identity(self, model, object_id):
         Identity = get_identity_model()
-        Identity.objects.get_or_create(model_label=model._meta.label_lower, object_id=str(object_id))
+        Identity.objects._reserve(_JOURNAL_RESERVATION_KEY, model_label=model._meta.label_lower,
+                                  object_id=str(object_id))
 
     @contextmanager
     def admit(self, actor, folder_id, context, *, action, key, reason, command, root):
@@ -48,7 +49,8 @@ class StandaloneIntegration:
         with transaction.atomic():
             if not actor.is_authenticated or not actor.is_active:
                 raise PermissionDenied
-            row, created = Command.objects.get_or_create(
+            row, created = Command.objects._reserve(
+                _JOURNAL_RESERVATION_KEY,
                 folder_id=folder_id, actor_id=actor.pk, action=action, key_digest=key_digest,
                 defaults=dict(fingerprint=fingerprint, action=action, reason=reason,
                               root_model=root._meta.label_lower),

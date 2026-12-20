@@ -14,6 +14,19 @@ from beedesk_notes.models import NoteSection as AbstractNoteSection
 
 
 _command_finalization = ContextVar('notes_command_finalization', default=False)
+_journal_reservation = ContextVar('notes_journal_reservation', default=None)
+_JOURNAL_RESERVATION_KEY = object()
+
+
+@contextmanager
+def _reserve_journal_row(model, capability):
+    if capability is not _JOURNAL_RESERVATION_KEY:
+        raise RuntimeError('Standalone journal rows must be reserved by the integration')
+    token = _journal_reservation.set(model)
+    try:
+        yield
+    finally:
+        _journal_reservation.reset(token)
 
 
 @contextmanager
@@ -26,6 +39,24 @@ def _finalize_command_once():
 
 
 class _ProtectedJournalQuerySet(models.QuerySet):
+    def _require_reservation(self):
+        if _journal_reservation.get() is not self.model:
+            raise RuntimeError('Standalone journal rows must be reserved by the integration')
+
+    def create(self, **kwargs):
+        self._require_reservation()
+        return super().create(**kwargs)
+
+    def get_or_create(self, defaults=None, **kwargs):
+        self._require_reservation()
+        return super().get_or_create(defaults=defaults, **kwargs)
+
+    def update_or_create(self, defaults=None, create_defaults=None, **kwargs):
+        raise RuntimeError('Standalone journal rows cannot be updated or created this way')
+
+    def bulk_create(self, objs, **kwargs):
+        raise RuntimeError('Standalone journal rows must be reserved individually by the integration')
+
     def update(self, **kwargs):
         raise RuntimeError('Standalone journal rows are immutable')
 
@@ -34,6 +65,12 @@ class _ProtectedJournalQuerySet(models.QuerySet):
 
     def bulk_update(self, objs, fields, batch_size=None):
         raise RuntimeError('Standalone journal rows are immutable')
+
+
+class _ProtectedJournalManager(models.Manager.from_queryset(_ProtectedJournalQuerySet)):
+    def _reserve(self, capability, defaults=None, **kwargs):
+        with _reserve_journal_row(self.model, capability):
+            return self.get_queryset().get_or_create(defaults=defaults, **kwargs)
 
 
 class Folder(AbstractFolder):
@@ -82,10 +119,13 @@ class StandaloneCommand(models.Model):
     after = models.JSONField(null=True)
     legacy_operation_id = models.BigIntegerField(null=True, unique=True)
 
-    objects = _ProtectedJournalQuerySet.as_manager()
+    objects = _ProtectedJournalManager()
 
     def save(self, *args, **kwargs):
-        if not self._state.adding:
+        if self._state.adding:
+            if _journal_reservation.get() is not type(self):
+                raise RuntimeError('Standalone command receipts must be reserved by the integration')
+        else:
             fields = set(kwargs.get('update_fields') or ())
             if (not _command_finalization.get()
                     or fields != {'before', 'after', 'root_model', 'root_id'}):
@@ -118,10 +158,13 @@ class StandaloneIdentity(models.Model):
             models.UniqueConstraint(fields=['model_label', 'object_id'], name='notes_local_identity_unique'),
         ]
 
-    objects = _ProtectedJournalQuerySet.as_manager()
+    objects = _ProtectedJournalManager()
 
     def save(self, *args, **kwargs):
-        if not self._state.adding:
+        if self._state.adding:
+            if _journal_reservation.get() is not type(self):
+                raise RuntimeError('Standalone identity reservations must be reserved by the integration')
+        else:
             raise RuntimeError('Standalone identity reservations are immutable')
         return super().save(*args, **kwargs)
 

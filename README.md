@@ -55,10 +55,13 @@ compare its migration state and row identities on SQLite and PostgreSQL and
 verify its historical references. Destructive schema changes require a
 separate compatibility decision.
 
-The standalone journal finalizes each command receipt once. Ordinary model
-and queryset updates or deletes cannot alter finalized command results or
-identity reservations. Folder deletion is protected while receipts reference
-it, so deleting a folder cannot erase replay evidence indirectly.
+The standalone journal reserves rows through the integration's private,
+capability-guarded path. Ordinary manager or queryset `create`,
+`get_or_create`, `update_or_create` and `bulk_create` calls, and direct model
+saves, cannot add command receipts or identity reservations. Each command
+receipt finalizes once. Ordinary updates or deletes cannot alter finalized
+results or reservations. Folder deletion is protected while receipts
+reference it, so deleting a folder cannot erase replay evidence indirectly.
 
 ## Standalone reference
 
