@@ -1,0 +1,6 @@
+{% extends 'base.html' %}
+{% block navigation %}
+<a href="{% url 'home' %}" class="brand">Folders</a>
+{% if scope %}<span>{{ scope.name }}</span>{% endif %}
+<form class="line account" method="post" action="{% url 'logout' %}">{% csrf_token %}{{ user.username }} <button>Sign out</button></form>
+{% endblock %}

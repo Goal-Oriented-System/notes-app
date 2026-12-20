@@ -9,7 +9,7 @@ output=$(cd "$output" && pwd)
 [[ -z $(ls -A "$output") ]] || exit 1
 source_dir=$(mktemp -d)
 trap 'rm -rf "$source_dir"' EXIT
-git archive "$sha" pyproject.toml src | tar -x -C "$source_dir"
+git archive "$sha" pyproject.toml notes | tar -x -C "$source_dir"
 cd "$source_dir"
 export SOURCE_DATE_EPOCH=1704067200
 python -m hatchling build -t wheel -d "$output"
