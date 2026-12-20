@@ -8,7 +8,7 @@ from django.views.decorators.http import require_safe
 from django.contrib.staticfiles.storage import staticfiles_storage
 from django.middleware.csrf import get_token
 
-from .models import Folder
+from .model_resolution import get_folder_model
 from .links import link
 from .policy import policy, require_folder
 from .services import NoteError, browse, read
@@ -16,7 +16,7 @@ from .services import NoteError, browse, read
 
 def page(request, actor, folder_id, template, *, status=200, write=False, **values):
     require_folder(actor, folder_id, write=write)
-    context = dict(values, folder=Folder.objects.get(pk=folder_id), request=request,
+    context = dict(values, folder=get_folder_model().objects.get(pk=folder_id), request=request,
                    user=request.user, csrf_token=get_token(request),
                    static_url=staticfiles_storage.url('notes/notes.css'),
                    base_template=getattr(settings, 'NOTES_BASE_TEMPLATE', 'notes/base.html'))

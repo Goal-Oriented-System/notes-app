@@ -1,22 +1,18 @@
-"""Private example. The service is the only supported writer."""
+"""Abstract Notes domain models shared by installation-owned model sets."""
 
-import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
+import uuid
 
-from django.conf import settings
 from django.db import models, transaction
-
-from work_history.models import Evidence
-from work_history.tracking import TrackableMixin
 
 
 _writing = ContextVar('notes_writing', default=None)
 
 
 @contextmanager
-def _service_writes():
-    # A context copy shares the same grant. Revoke it on every exit, including rollback.
+def service_writes():
+    """Grant ORM writes only to the domain command service in this transaction."""
     grant = {transaction.get_connection()}
     token = _writing.set(grant)
     try:
@@ -47,6 +43,8 @@ class NotesQuerySet(models.QuerySet):
 
 
 class NotesRow(models.Model):
+    """Write guard and queryset shared by installation-owned concrete rows."""
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     objects = NotesQuerySet.as_manager()
 
@@ -64,50 +62,48 @@ class NotesRow(models.Model):
 
 
 class Folder(models.Model):
+    """Abstract domain shape. Ownership and permissions belong to each host."""
+
     name = models.CharField(max_length=120)
-    owner = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
+
+    class Meta:
+        abstract = True
 
 
-class Label(NotesRow, TrackableMixin):
-    tracking_relations = {'notes': 'exclude', 'notelabel': 'exclude', 'folder': 'exclude'}
-
-    folder = models.ForeignKey(Folder, on_delete=models.PROTECT)
+class Label(NotesRow):
+    folder = models.ForeignKey('notes.Folder', on_delete=models.PROTECT)
     name = models.CharField(max_length=120)
     version = models.PositiveBigIntegerField(default=1)
 
+    class Meta(NotesRow.Meta):
+        abstract = True
 
-class Note(NotesRow, TrackableMixin):
-    tracking_relations = {
-        'sections': 'owned', 'labels': 'membership', 'notelabel': 'exclude', 'folder': 'exclude',
-    }
 
-    folder = models.ForeignKey(Folder, on_delete=models.PROTECT)
+class Note(NotesRow):
+    folder = models.ForeignKey('notes.Folder', on_delete=models.PROTECT)
     title = models.CharField(max_length=200)
     body = models.TextField(blank=True)
     version = models.PositiveBigIntegerField(default=1)
-    labels = models.ManyToManyField(Label, related_name='notes', through='NoteLabel')
+    labels = models.ManyToManyField('notes.Label', related_name='notes', through='notes.NoteLabel')
+
+    class Meta(NotesRow.Meta):
+        abstract = True
 
 
 class NoteSection(NotesRow):
-    note = models.ForeignKey(Note, related_name='sections', on_delete=models.CASCADE)
+    note = models.ForeignKey('notes.Note', related_name='sections', on_delete=models.CASCADE)
     body = models.TextField(blank=True)
+
+    class Meta(NotesRow.Meta):
+        abstract = True
 
 
 class NoteLabel(NotesRow):
-    # The single membership table uses the same write guard as the app rows.
-    note = models.ForeignKey(Note, on_delete=models.CASCADE)
-    label = models.ForeignKey(Label, on_delete=models.PROTECT)
+    note = models.ForeignKey('notes.Note', on_delete=models.CASCADE)
+    label = models.ForeignKey('notes.Label', on_delete=models.PROTECT)
 
     class Meta(NotesRow.Meta):
+        abstract = True
         constraints = [
             models.UniqueConstraint(fields=['note', 'label'], name='notes_note_label_unique'),
         ]
-
-
-class Revision(Evidence):
-    """One app-owned snapshot pair per command, independent of surviving live rows."""
-
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    operation = models.OneToOneField('work_history.Operation', on_delete=models.PROTECT)
-    before = models.JSONField(null=True)
-    after = models.JSONField(null=True)

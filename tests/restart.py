@@ -146,7 +146,7 @@ def exercise(directory):
     password = secrets.token_urlsafe()
     seed = """import os
 from django.contrib.auth import get_user_model
-from beedesk_notes.models import Folder
+from config.models import Folder
 user = get_user_model().objects.create_user('local', password=os.environ['DEMO_PASSWORD'])
 Folder.objects.create(name='Notebook', owner=user)
 """
