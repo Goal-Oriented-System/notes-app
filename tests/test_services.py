@@ -10,10 +10,8 @@ from django.core.exceptions import PermissionDenied
 from django.db import connection, connections, transaction
 from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
 
-from beedesk_notes.models import Folder, Label, Note, NoteSection, Revision
+from config.models import Folder, Label, Note, NoteLabel, NoteSection, StandaloneCommand
 from beedesk_notes.services import COMMANDS, NoteError, apply, read
-from work_history.models import Change, Operation
-from work_history.operations import OperationError
 
 
 class Example:
@@ -40,25 +38,25 @@ class Commands(Example, TestCase):
     def test_replay_combined_and_relationship_effects(self):
         command = dict(note_id=self.nid, title='Second', body='Text', version=2, label_ids=[self.lid])
         result = self.write('replace_note', key='replace', **command)
-        op = Operation.objects.latest('pk')
-        self.assertEqual((op.revision.before, op.revision.after), (self.note, result))
-        self.assertEqual(list(op.changes.order_by('pk').values_list('kind', 'object_id', 'changed_fields')), [
-            ('update', self.nid, ['body', 'title']), ('add', self.lid, ['labels'])])
+        op = StandaloneCommand.objects.latest('pk')
+        self.assertEqual((op.before, op.after), (self.note, result))
+        self.assertEqual(op.before['id'], self.nid)
+        self.assertEqual(op.after['labels'], [{'id': self.lid, 'name': 'Label', 'version': 1}])
         for mode, kind in [('add', None), ('remove', 'remove'), ('remove', None),
                            ('set', 'add'), ('set', None), ('clear', 'remove'), ('clear', None)]:
             version = read(self.user, self.pid, 'notes', self.nid)['version']
             row = self.write('membership', note_id=self.nid, version=version, mode=mode,
                              **({} if mode == 'clear' else {'label_ids': [self.lid]}))
             self.assertEqual(row['version'], version + bool(kind))
-            self.assertEqual(list(Operation.objects.latest('pk').changes.values_list('kind', flat=True)),
-                             [kind] if kind else [])
+            changed = StandaloneCommand.objects.latest('pk').before != StandaloneCommand.objects.latest('pk').after
+            self.assertEqual(changed, bool(kind))
         self.assertEqual(self.write('replace_note', key='replace', **command), result)
-        with self.assertRaisesRegex(OperationError, 'idempotency_conflict'):
+        with self.assertRaisesRegex(NoteError, 'idempotency_conflict'):
             self.write('replace_note', key='replace', **dict(command, body='Changed'))
         self.write('delete_note', note_id=self.nid, version=row['version'])
         self.assertEqual(self.write('replace_note', key='replace', **command), result)
-        self.assertEqual(set(Operation.objects.latest('pk').changes.values_list('object_id', flat=True)),
-                         {self.nid, self.sid})
+        self.assertEqual(StandaloneCommand.objects.filter(action='notes.delete_note').latest('pk').before['id'],
+                         self.nid)
 
     def test_folder_and_principal_isolation(self):
         other = Folder.objects.create(owner=self.user, name=self.folder.name)
@@ -84,7 +82,7 @@ class Commands(Example, TestCase):
         for key in ('known', 'missing'):
             with self.assertRaises(PermissionDenied):
                 self.write('create_note', title='Another', key=key)
-        self.assertEqual(Operation.objects.count(), 4)
+        self.assertEqual(StandaloneCommand.objects.count(), 4)
 
     def test_deleted_id_cannot_be_reassigned(self):
         self.write('delete_note', note_id=self.nid, version=2)
@@ -92,14 +90,14 @@ class Commands(Example, TestCase):
                 NoteError, 'identity_reused'):
             self.write('create_note', title='Replacement')
         self.assertFalse(Note.objects.exists())
-        self.assertEqual(Operation.objects.count(), 4)
+        self.assertEqual(StandaloneCommand.objects.count(), 4)
 
     def test_no_implicit_or_alternate_admission(self):
         with self.settings(NOTES_POLICY=None), self.assertRaises(PermissionDenied):
             self.write('create_label', name='Denied')
         with self.assertRaises(PermissionDenied):
             apply(self.user, self.pid, 'create_label', {'name': 'Denied'}, context='forged', key='other')
-        self.assertEqual(Operation.objects.count(), 3)
+        self.assertEqual(StandaloneCommand.objects.count(), 3)
 
     def test_rollback_and_guards(self):
         def submit():
@@ -111,16 +109,16 @@ class Commands(Example, TestCase):
             with self.assertRaises(ValueError), transaction.atomic():
                 submit()
                 raise ValueError
-            with patch('beedesk_notes.services.record_changes', side_effect=ValueError), self.assertRaises(ValueError):
+            with patch('config.notes_integration.StandaloneIntegration.record', side_effect=ValueError), \
+                    self.assertRaises(ValueError):
                 submit()
             self.assertEqual(read(self.user, self.pid, 'notes', self.nid), self.note)
-            self.assertEqual(Operation.objects.count(), 3)
+            self.assertEqual(StandaloneCommand.objects.count(), 3)
             submit()
         note = Note.objects.get()
         self.assertEqual(note.version, 3)
         for attempt in (note.save, note.delete, note.labels.clear, lambda: Note.objects.update(title='X'),
-                        lambda: NoteSection.objects.all().delete(), lambda: Revision.objects.all().delete(),
-                        lambda: Change.objects.all().update(kind='forged')):
+                        lambda: NoteSection.objects.all().delete(), lambda: NoteLabel.objects.all().delete()):
             with self.assertRaises(RuntimeError), transaction.atomic():
                 attempt()
 
@@ -141,7 +139,7 @@ class Commands(Example, TestCase):
                 for version in (False, 0, -1, 2**63, '1', 42):
                     with self.assertRaisesRegex(NoteError, 'stale_version' if version == 42 else 'invalid_version'):
                         apply(self.user, self.pid, action, dict(data, version=version), key='retry', **ids)
-        self.assertEqual(Operation.objects.count(), 3)
+        self.assertEqual(StandaloneCommand.objects.count(), 3)
 
 
 @skipUnlessDBFeature('has_select_for_update')
@@ -215,7 +213,7 @@ class Races(Example, TransactionTestCase):
                 try:
                     barrier.wait(timeout=10)
                     return self.write('create_label', key=str(index), name=name)['id']
-                except OperationError as error:
+                except NoteError as error:
                     return error.code
                 finally:
                     connections.close_all()
@@ -225,4 +223,4 @@ class Races(Example, TransactionTestCase):
             self.assertEqual(outcomes.count('idempotency_conflict'), index)
             self.assertEqual(len(set(outcomes)), 1 + index)
             self.assertEqual(Label.objects.count(), 2 + index)
-            self.assertEqual(Operation.objects.count(), 4 + index)
+            self.assertEqual(StandaloneCommand.objects.count(), 4 + index)

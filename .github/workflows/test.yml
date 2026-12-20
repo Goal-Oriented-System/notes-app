@@ -28,6 +28,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Build and install the Notes wheel
         run: |
           python -m pip install -r build-requirements.txt
@@ -36,15 +39,17 @@ jobs:
           python -m pip check
           mkdir "$RUNNER_TEMP/example"
           cp -R config templates manage.py tests "$RUNNER_TEMP/example/"
+          cp package.json package-lock.json "$RUNNER_TEMP/example/"
       - name: Check the installed distribution outside the checkout
         working-directory: ${{ runner.temp }}/example
         run: |
+          npm ci --ignore-scripts --no-audit --no-fund
           python manage.py check
           python manage.py makemigrations --check --dry-run notes
-          python manage.py test tests.test_standalone_architecture -v2
+          python manage.py test tests -v2
       - name: Test on disposable PostgreSQL
         working-directory: ${{ runner.temp }}/example
         env:
           EXAMPLE_TEST_PGPORT: ${{ job.services.postgres.ports[5432] }}
           EXAMPLE_TEST_PGPASSWORD: disposable
-        run: python manage.py test tests.test_standalone_architecture --settings=config.postgres_ci -v2
+        run: python manage.py test tests --settings=config.postgres_ci -v2
