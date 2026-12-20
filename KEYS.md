@@ -1,7 +1,7 @@
 # Notes public IDs, version 1
 
 The standalone example serves HTML. The installed wheel also supplies
-converters and projections for the [S6 host](https://github.com/Goal-Oriented-System/main-server/pull/9).
+converters and projections for main-server.
 Both surfaces use the same case-sensitive values.
 
 | Key in beedesk_notes.keys | Public locations | Internal input |
@@ -74,8 +74,3 @@ within the authorized folder and parent note.
 5. Recheck typed bookmarks across restart, API/HTML round trips, stale
    versions, foreign keys, revoked access, retries and deleted targets in
    the integrated host. Standalone checks cannot establish host parity.
-
-No schema change. Use clean synthetic installations. For the UUID comparison
-or rollback use the isolated [S4 tree](https://github.com/Goal-Oriented-System/notes-app/tree/3d4f1eabf1452580a249b714cd20ce7646aa8996)
-and its matching host pins. Bookmarks are specific to each contract.
-[The frozen B13 configuration](TRANSFER.md) remains separate.

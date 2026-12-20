@@ -55,6 +55,9 @@ compare its migration state and row identities on SQLite and PostgreSQL and
 verify its historical references. Destructive schema changes require a
 separate compatibility decision.
 
+Legacy receipts retain their original operation IDs as command primary keys.
+The migration resets the sequence above the highest adopted ID.
+
 The standalone journal reserves rows through the integration's private,
 capability-guarded path. Ordinary manager or queryset `create`,
 `get_or_create`, `update_or_create` and `bulk_create` calls, and direct model
@@ -123,42 +126,3 @@ urlpatterns += [path("folders/<notes_folder:folder_id>/", include("beedesk_notes
 `notes/actions.html` and `notes/edit_actions.html` for optional actions; every
 destination must check permission again. See `KEYS.md` for the stable public
 ID contract.
-
-## Verification checkpoint
-
-The architecture acceptance covers fresh and existing-data installs on SQLite
-and PostgreSQL, a standalone run with neither GoOSe nor `work_history`, a
-separate tracking adapter, the main-server GoOSe integration, browser journeys,
-and S8 regression coverage. This Notes PR is the reusable-package checkpoint;
-main-server integration remains gated on its independent review and merge.
-
-Local checkpoint evidence so far: the standalone model/command and legacy
-upgrade tests pass on SQLite; Django checks and migration drift checks pass; an upgrade simulated
-from the pre-refactor SQLite migration history retained the existing Folder
-PK, Note UUID/body and `notes_revision` table, adopted its operation/revision
-into the standalone journal, and reserved prior change identities. Retrying
-that exact create returned the original operation ID and snapshot after the
-upgrade; a changed payload returned 409 without a duplicate row. The same
-populated legacy operation/revision/identity replay test passes in CI on
-disposable PostgreSQL. The real Chromium restart journey passed at 1280px and
-375px, including a retained 409 draft and persistence after restart. CI also
-passes the fresh-install migration path on both backends.
-
-Legacy receipt rows retain their original operation ID as the standalone
-command primary key. The migration resets the database sequence above the
-maximum adopted ID, so later writes use the same collision-free ID namespace
-on SQLite and PostgreSQL. A sparse-ID regression retries an old receipt after
-reopening the connection, then creates new receipts beyond the historical ID
-range and checks that all returned operation IDs remain unique.
-
-The reusable-package regression suite is run as full `tests` discovery on
-SQLite and disposable PostgreSQL. The ported checks resolve the concrete
-standalone models and integration while retaining command authorization,
-optimistic version checks, race handling, rollback, identity/key protection,
-editor and document behavior, and shared-template assertions. A separate
-test-owned adapter implements receipt and identity storage independently from
-`StandaloneIntegration`; its SQLite test proves create/replay, changed-payload
-conflict, update snapshots and deleted-identity protection while GoOSe and
-`work_history` remain uninstalled. The current local SQLite run passed 50 tests
-with 7 database-lock-dependent skips. Local disposable PostgreSQL full
-discovery passed all 50 tests.
