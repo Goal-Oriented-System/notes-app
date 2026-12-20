@@ -6,18 +6,11 @@ from django.db import transaction
 from django.db.models import Q
 from django.db.models.functions import Substr
 
-from work_history.models import Change
-from work_history.tracking import record_changes
-
 from .policy import policy, require_folder
-from .models import Label, Note, NoteSection, Revision, _service_writes
-
-
-class NoteError(Exception):
-    def __init__(self, code, status=400):
-        self.code = code
-        self.status = status
-        super().__init__(code)
+from .integration import integration
+from .errors import NoteError
+from .models import service_writes
+from .model_resolution import get_label_model, get_note_label_model, get_note_model, get_note_section_model
 
 
 # Exact target fields, required payload fields, optional payload fields.
@@ -109,13 +102,13 @@ def read(actor, folder_id, resource, object_id=None):
         raise NoteError('invalid_scope')
     require_folder(actor, folder_id)
     if resource == 'labels':
-        rows = Label.objects.filter(folder_id=folder_id)
+        rows = get_label_model().objects.filter(folder_id=folder_id)
         if object_id is not None:
             result = _label(_get(rows, _uuid(object_id)))
         else:
             result = [_label(row) for row in rows.order_by('pk')]
     else:
-        rows = Note.objects.filter(folder_id=folder_id)
+        rows = get_note_model().objects.filter(folder_id=folder_id)
         if object_id is None:
             result = [dict(id=str(row.pk), title=row.title, version=row.version)
                       for row in rows.defer('body').order_by('pk')]
@@ -129,7 +122,7 @@ def read(actor, folder_id, resource, object_id=None):
 def browse(actor, folder_id, query, number):
     """Count and page only current documents in the authorized folder."""
     require_folder(actor, folder_id)
-    rows = Note.objects.filter(folder_id=folder_id)
+    rows = get_note_model().objects.filter(folder_id=folder_id)
     if query:
         rows = rows.filter(Q(title__icontains=query) | Q(body__icontains=query)
                            | Q(sections__body__icontains=query) | Q(labels__name__icontains=query)).distinct()
@@ -154,7 +147,7 @@ def _label_ids(values):
 
 def _labels(folder_id, values):
     ids = {UUID(pk) for pk in values}
-    rows = Label.objects.select_for_update().filter(folder_id=folder_id, pk__in=ids).order_by('pk')
+    rows = get_label_model().objects.select_for_update().filter(folder_id=folder_id, pk__in=ids).order_by('pk')
     if len(rows) != len(ids):
         raise NoteError('not_found', 404)
     return ids
@@ -164,18 +157,23 @@ def _create(model, **fields):
     row = model.objects.create(**fields)
     # Check after the insert, which may have waited for a concurrent delete.
     # A live PK constraint alone cannot protect links to deleted objects.
-    if Change.objects.filter(object_model=model._meta.label_lower, object_id=str(row.pk)).exists():
+    if integration().identity_exists(model, row.pk):
         raise NoteError('identity_reused', 409)
     return row
 
 
+def _delete(row):
+    integration().protect_identity(type(row), row.pk)
+    row.delete()
+
+
 def _change_section(note, action, data, ids):
     if action == 'add_section':
-        _create(NoteSection, note=note, body=data['body'])
+        _create(get_note_section_model(), note=note, body=data['body'])
     else:
         section = _get(note.sections.all(), ids['section_id'])
         if action == 'delete_section':
-            section.delete()
+            _delete(section)
         elif section.body != data['body']:
             section.body = data['body']
             section.save(update_fields=['body'])
@@ -207,11 +205,11 @@ def _change_note(note, action, data, ids, labels):
 
 def _mutate(folder_id, note, label, labels, action, data, ids):
     if action == 'create_label':
-        return _label(_create(Label, folder_id=folder_id, name=data['name']))
+        return _label(_create(get_label_model(), folder_id=folder_id, name=data['name']))
     if action == 'delete_label':
         if label.notes.exists():
             raise NoteError('label_in_use', 409)
-        label.delete()
+        _delete(label)
         return None
     if action == 'rename_label':
         if label.name != data['name']:
@@ -220,11 +218,15 @@ def _mutate(folder_id, note, label, labels, action, data, ids):
             label.save(update_fields=['name', 'version'])
         return _label(label)
     if action == 'create_note':
-        note = _create(Note, folder_id=folder_id, title=data['title'], body=data.get('body', ''))
+        note = _create(get_note_model(), folder_id=folder_id, title=data['title'], body=data.get('body', ''))
         if labels:
             note.labels.set(labels)
     elif action == 'delete_note':
-        note.delete()
+        for section in note.sections.all():
+            _delete(section)
+        for membership in get_note_label_model().objects.filter(note=note):
+            _delete(membership)
+        _delete(note)
         return None
     elif _change_note(note, action, data, ids, labels):
         note.version += 1
@@ -232,9 +234,8 @@ def _mutate(folder_id, note, label, labels, action, data, ids):
     return _note(note)
 
 
-def _receipt(revision):
-    operation = revision.operation
-    before, after = revision.before, revision.after
+def _receipt(operation):
+    before, after = operation.before, operation.after
     action = operation.action.removeprefix('notes.')
     status = 201 if action in ('create_note', 'create_label', 'add_section') else 200
     return dict(
@@ -277,19 +278,19 @@ def apply(actor, folder_id, action, data, *, key, context=None, browser=False, *
         data['label_ids'] = _label_ids(data['label_ids'])
     command = dict(folder=folder_id, browser=browser,
                    targets={name: str(value) for name, value in ids.items()}, data=data)
-    model = Label if action.endswith('_label') else Note
-    with policy().admit(
+    model = get_label_model() if action.endswith('_label') else get_note_model()
+    with integration().admit(
         actor, folder_id, context, action='notes.' + action, key=key, reason=reason,
-        command=command, root=model, revision_model=Revision,
+        command=command, root=model,
     ) as (operation, created):
         if not created:
-            return _receipt(operation.revision)
+            return _receipt(operation)
 
         note = label = labels = None
         if 'note_id' in ids:
-            note = _get(Note.objects.select_for_update().filter(folder_id=folder_id), ids['note_id'])
+            note = _get(get_note_model().objects.select_for_update().filter(folder_id=folder_id), ids['note_id'])
         if 'label_id' in ids:
-            label = _get(Label.objects.select_for_update().filter(folder_id=folder_id), ids['label_id'])
+            label = _get(get_label_model().objects.select_for_update().filter(folder_id=folder_id), ids['label_id'])
         if 'label_ids' in data or action == 'membership':
             labels = _labels(folder_id, data.get('label_ids', []))
         require_folder(actor, folder_id, write=True)
@@ -299,7 +300,7 @@ def apply(actor, folder_id, action, data, *, key, context=None, browser=False, *
         before = _note(note) if note else _label(label) if label else None
         if browser:
             data = _preserve_originals(action, data, ids, before)
-        with _service_writes():
+        with service_writes():
             after = _mutate(folder_id, note, label, labels, action, data, ids)
-        record_changes(operation, model, before, after)
-        return _receipt(operation.revision)
+        integration().record(operation, model, before, after)
+        return _receipt(operation)

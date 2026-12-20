@@ -2,7 +2,6 @@
 
 import django.db.models.deletion
 import uuid
-import work_history.tracking
 from django.conf import settings
 from django.db import migrations, models
 
@@ -12,7 +11,6 @@ class Migration(migrations.Migration):
     initial = True
 
     dependencies = [
-        ('work_history', '0001_standalone'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
@@ -37,7 +35,7 @@ class Migration(migrations.Migration):
                 'abstract': False,
                 'base_manager_name': 'objects',
             },
-            bases=(models.Model, work_history.tracking.TrackableMixin),
+            bases=(models.Model,),
         ),
         migrations.CreateModel(
             name='Note',
@@ -52,7 +50,7 @@ class Migration(migrations.Migration):
                 'abstract': False,
                 'base_manager_name': 'objects',
             },
-            bases=(models.Model, work_history.tracking.TrackableMixin),
+            bases=(models.Model,),
         ),
         migrations.CreateModel(
             name='NoteLabel',
@@ -77,19 +75,6 @@ class Migration(migrations.Migration):
                 ('id', models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
                 ('body', models.TextField(blank=True)),
                 ('note', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='sections', to='notes.note')),
-            ],
-            options={
-                'abstract': False,
-                'base_manager_name': 'objects',
-            },
-        ),
-        migrations.CreateModel(
-            name='Revision',
-            fields=[
-                ('id', models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
-                ('before', models.JSONField(null=True)),
-                ('after', models.JSONField(null=True)),
-                ('operation', models.OneToOneField(on_delete=django.db.models.deletion.PROTECT, to='work_history.operation')),
             ],
             options={
                 'abstract': False,
