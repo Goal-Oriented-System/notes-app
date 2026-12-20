@@ -32,7 +32,7 @@ jobs:
         run: |
           python -m pip install -r build-requirements.txt
           bash build.sh "$(git rev-parse HEAD)" "$RUNNER_TEMP/notes"
-          python -m pip install --no-index "$RUNNER_TEMP"/notes/*.whl 'psycopg[binary]>=3.2,<4'
+          python -m pip install "$RUNNER_TEMP"/notes/*.whl 'psycopg[binary]>=3.2,<4'
           python -m pip check
           mkdir "$RUNNER_TEMP/example"
           cp -R config templates manage.py tests "$RUNNER_TEMP/example/"
