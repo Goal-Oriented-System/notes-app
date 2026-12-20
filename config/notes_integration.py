@@ -13,7 +13,7 @@ from beedesk_notes.model_resolution import get_command_model, get_identity_model
 
 class _Receipt:
     def __init__(self, row):
-        self.pk = row.pk
+        self.pk = row.legacy_operation_id or row.pk
         self.action = row.action
         self.before = row.before
         self.after = row.after
@@ -39,16 +39,20 @@ class StandaloneIntegration:
         encoded = json.dumps([root._meta.label_lower, reason, command], sort_keys=True,
                              separators=(',', ':'), allow_nan=False)
         fingerprint = hashlib.sha256(encoded.encode()).hexdigest()
+        legacy = json.dumps([[root._meta.label_lower, 'notes.revision'], reason, command],
+                            sort_keys=True, separators=(',', ':'), allow_nan=False)
+        legacy_fingerprint = hashlib.sha256(legacy.encode()).hexdigest()
+        key_digest = hashlib.sha256(key.encode()).hexdigest()
         Command = get_command_model()
         with transaction.atomic():
             if not actor.is_authenticated or not actor.is_active:
                 raise PermissionDenied
             row, created = Command.objects.get_or_create(
-                folder_id=folder_id, actor_id=actor.pk, key=key,
+                folder_id=folder_id, actor_id=actor.pk, action=action, key_digest=key_digest,
                 defaults=dict(fingerprint=fingerprint, action=action, reason=reason,
                               root_model=root._meta.label_lower),
             )
-            if row.fingerprint != fingerprint or row.action != action:
+            if row.fingerprint not in {fingerprint, legacy_fingerprint} or row.action != action:
                 raise IntegrationError('idempotency_conflict', 409)
             if not self._authorized(actor, folder_id):
                 raise PermissionDenied
