@@ -124,14 +124,14 @@ separate tracking adapter, the main-server GoOSe integration, browser journeys,
 and S8 regression coverage. This Notes PR is the reusable-package checkpoint;
 main-server integration remains gated on its independent review and merge.
 
-Local checkpoint evidence so far: the 3 standalone command/model tests pass on
-SQLite; Django checks and migration drift checks pass; an upgrade simulated
+Local checkpoint evidence so far: the standalone model/command and legacy
+upgrade tests pass on SQLite; Django checks and migration drift checks pass; an upgrade simulated
 from the pre-refactor SQLite migration history retained the existing Folder
 PK, Note UUID/body and `notes_revision` table, adopted its operation/revision
 into the standalone journal, and reserved prior change identities. Retrying
 that exact create returned the original operation ID and snapshot after the
-upgrade; a changed payload returned 409 without a duplicate row. The real
-Chromium restart journey passed at 1280px and 375px, including a retained 409
-draft and persistence after restart. Disposable PostgreSQL covers the fresh
-standalone migration path; populated legacy PostgreSQL upgrade/replay remains
-to be verified.
+upgrade; a changed payload returned 409 without a duplicate row. The same
+populated legacy operation/revision/identity replay test passes in CI on
+disposable PostgreSQL. The real Chromium restart journey passed at 1280px and
+375px, including a retained 409 draft and persistence after restart. CI also
+passes the fresh-install migration path on both backends.
