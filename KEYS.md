@@ -1,12 +1,12 @@
 # Notes public IDs, version 1
 
-The standalone example serves HTML. The installed wheel also supplies
-converters and projections for main-server.
-Both surfaces use the same case-sensitive values.
+Installations mount the same Notes routes and use the same case-sensitive
+public values. The leading `f-` scope key remains stable for existing
+standalone links.
 
-| Key in beedesk_notes.keys | Public locations | Internal input |
+| Key in notes.keys | Public locations | Internal input |
 | --- | --- | --- |
-| FolderKey | folder_id in HTML and API paths | positive integer below 2⁶³ |
+| ScopeKey | scope_id in HTML and API paths | positive integer below 2⁶³ |
 | NoteKey | note_id in paths and commands, note id in lists, details and snapshots | UUID |
 | SectionKey | section_id in paths and commands, sections[].id | UUID |
 | LabelKey | label_id in paths and commands, label_ids[] on forms and JSON, label id and labels[].id | UUID |
@@ -15,14 +15,14 @@ Receipt root_id identifies the label for label creation, rename or deletion,
 and the note for all other actions, including section and membership changes.
 Apply the same rules to result and its children. Keep operation_id, version,
 status, action, session, intent, organization, project and user fields unchanged.
-The folder is selected by the URL. Clients cannot override it in a body.
+The installation scope is selected by the URL. Clients cannot override it in a body.
 
 ```python
 from uuid import UUID
-from beedesk_notes.keys import FolderKey, NoteKey, SectionKey, LabelKey
-from beedesk_notes.transport import decode_command
+from notes.keys import ScopeKey, NoteKey, SectionKey, LabelKey
+from notes.transport import decode_command
 
-assert FolderKey().to_url(7) == "f-AXs1ig"
+assert ScopeKey().to_url(7) == "f-AXs1ig"
 assert NoteKey().to_python("n-vxmDzq") == UUID(int=1)
 assert SectionKey().to_url(UUID(int=1)) == "s-vxmDzq"
 assert LabelKey().to_url(UUID(int=1)) == "l-vxmDzq"
@@ -32,7 +32,7 @@ assert decode_command({"label_ids": ["l-vxmDzq"]}) == {"label_ids": [UUID(int=1)
 ## Stability and limits
 
 Use 64-bit Python and sqids 0.5.2 with the explicit alphabet in keys.py,
-minimum payload length 6 and empty blocklist. Folder IDs encode a single
+minimum payload length 6 and empty blocklist. Scope IDs encode a single
 number. A UUID exceeds the library's single-number limit. Split all 128 bits
 into three unsigned words of 46, 41 and 41 bits from high to low and encode
 them together. The payload is 6–12 characters for folders and 6–25 for UUIDs,
@@ -43,6 +43,6 @@ Decoding checks type, alphabet, length, word count, ranges and exact
 re-encoding. Raw UUIDs, numeric folder paths and aliases are rejected.
 
 The encoding is reversible. Always check the current principal, parent
-scope, folder and command permissions. A well-formed key can identify a
+scope and command permissions. A well-formed key can identify a
 missing, deleted or foreign record. Keep all membership and section lookups
-within the authorized folder and parent note.
+within the authorized installation scope and parent note.

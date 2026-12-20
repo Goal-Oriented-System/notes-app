@@ -38,7 +38,8 @@ jobs:
           python -m pip install "$RUNNER_TEMP"/notes/*.whl 'psycopg[binary]>=3.2,<4'
           python -m pip check
           mkdir "$RUNNER_TEMP/example"
-          cp -R config templates manage.py tests "$RUNNER_TEMP/example/"
+          cp -R standalone manage.py "$RUNNER_TEMP/example/"
+          cp notes/tests/test_public_surface.py "$RUNNER_TEMP/example/standalone/tests/"
           cp package.json package-lock.json "$RUNNER_TEMP/example/"
       - name: Check the installed distribution outside the checkout
         working-directory: ${{ runner.temp }}/example
@@ -46,10 +47,10 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           python manage.py check
           python manage.py makemigrations --check --dry-run notes
-          python manage.py test tests -v2
+          python manage.py test standalone.tests -v2
       - name: Test on disposable PostgreSQL
         working-directory: ${{ runner.temp }}/example
         env:
           EXAMPLE_TEST_PGPORT: ${{ job.services.postgres.ports[5432] }}
           EXAMPLE_TEST_PGPASSWORD: disposable
-        run: python manage.py test tests --settings=config.postgres_ci -v2
+        run: python manage.py test standalone.tests --settings=standalone.postgres_ci -v2
