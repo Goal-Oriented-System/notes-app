@@ -46,31 +46,3 @@ The encoding is reversible. Always check the current principal, parent
 scope, folder and command permissions. A well-formed key can identify a
 missing, deleted or foreign record. Keep all membership and section lookups
 within the authorized folder and parent note.
-
-## Integration checklist
-
-1. Pin the reviewed Notes commit and SHA-256 in the host wheel build and
-   install sqids==0.5.2 before the offline wheel install. Reproduce the
-   wheel as in README.md. Check the import path outside the checkout.
-2. In config/urls.py register FolderKey as in the example. Replace integer
-   folder captures in the HTML mount and desk/notes_api_urls.py. Register
-   NoteKey, SectionKey and LabelKey under unique API converter names there
-   in place of the old generic PublicKey. Django supplies typed internal
-   targets. Reverse with internal PKs. Keep workspace conversion separate.
-3. In desk/notes_api.py reject duplicate URL/body targets, then call
-   beedesk_notes.transport.decode_command once on the parsed JSON object.
-   Move only COMMANDS[action] target fields into targets. Pass remaining
-   data and targets to services.apply. Invalid body keys raise ValueError
-   (400). Invalid route keys fail resolution (404). Keep current media,
-   access and session checks, versioning and exact replay before live lookup.
-4. Use public_record("notes", row) for every authorized browse result and
-   detail, and public_record("labels", row) for each label. Preserve paging.
-   Use public_receipt on the trusted receipt in the common response path for
-   first write, retry and authorized recovery. Keep 204 responses empty.
-   Recovery can return a null result with an encoded root after deletion.
-   These projections copy the returned fields and need no live database rows.
-   Stored commands, audit references, revision snapshots and trusted service
-   results retain their internal IDs.
-5. Recheck typed bookmarks across restart, API/HTML round trips, stale
-   versions, foreign keys, revoked access, retries and deleted targets in
-   the integrated host. Standalone checks cannot establish host parity.
