@@ -45,6 +45,11 @@ TEMPLATES = [{
         'django.template.context_processors.request',
         'django.contrib.auth.context_processors.auth',
     ]},
+}, {
+    'BACKEND': 'django.template.backends.jinja2.Jinja2',
+    'DIRS': [BASE_DIR / 'templates'],
+    'APP_DIRS': False,
+    'OPTIONS': {'environment': 'beedesk_notes.environment.environment'},
 }]
 STATIC_URL = '/static/'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
@@ -57,4 +62,4 @@ DATABASES = {'default': {
 }}
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'home'
-NOTES_BASE_TEMPLATE = 'shell.html'
+NOTES_BASE_TEMPLATE = 'notes_shell.html'

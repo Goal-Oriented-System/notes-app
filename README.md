@@ -57,8 +57,9 @@ source "$out/venv/bin/activate"
 python -m pip install "$out"/upstream/*.whl "$out"/notes/*.whl 'psycopg[binary]>=3.2,<4'
 python -m pip check
 mkdir "$out/example"
-git archive "$NOTES_SHA" config templates manage.py tests | tar -x -C "$out/example"
+git archive "$NOTES_SHA" config templates manage.py tests package.json package-lock.json | tar -x -C "$out/example"
 cd "$out/example"
+npm ci --ignore-scripts --no-audit --no-fund
 python manage.py check
 python manage.py makemigrations --check --dry-run
 python manage.py test tests -v2
@@ -68,6 +69,7 @@ For PostgreSQL use a disposable loopback service with database creation
 rights for its test role. Provide EXAMPLE_TEST_PGPORT and
 EXAMPLE_TEST_PGPASSWORD privately. Run
 `python manage.py test tests --settings=config.postgres_ci -v2`.
+The shared-template tests also use Node 22, pinned test-only Nunjucks and parse5 packages.
 For the real restart walkthrough on Python 3.12 install `playwright==1.62.0`,
 set CHROMIUM_BIN to a local Chromium binary or run `playwright install chromium`,
 then run `python tests/restart.py`. The script uses disposable data and a
@@ -76,7 +78,12 @@ temporary login at desktop and narrow widths.
 ## Embed the wheel
 
 Install `beedesk_notes` (app label `notes`) alongside auth, content types,
-and the upstream tracking app. See config/settings.py for standalone settings.
+and the upstream tracking app. Django HTML hosts that render the shared Notes
+templates also configure the Jinja2 backend with
+`beedesk_notes.environment.environment`; the Notes backend loads the packaged
+templates and the host's configured template directories. Storeys uses the
+same templates through its Nunjucks exporter. See config/settings.py for the
+standalone configuration.
 Use one transactional default database, Django session, authentication and
 CSRF middleware, request template context and app template discovery.
 Register the folder converter once, then include the Notes routes.
@@ -89,6 +96,20 @@ register_converter(FolderKey, "notes_folder")
 urlpatterns = [
     path("folders/<notes_folder:folder_id>/", include("beedesk_notes.urls")),
 ]
+```
+
+Add Django's Jinja2 backend for Notes' shared templates. The Notes environment
+loads the packaged templates after any host template directories and supplies
+the standard `url` and `static` helpers. Keep the host's existing Django
+template backend for its own templates.
+
+```python
+TEMPLATES.append({
+    "BACKEND": "django.template.backends.jinja2.Jinja2",
+    "DIRS": [BASE_DIR / "templates"],
+    "APP_DIRS": False,
+    "OPTIONS": {"environment": "beedesk_notes.environment.environment"},
+})
 ```
 
 An optional parent `<slug:scope>` precedes the folder. Pass the integer PK
