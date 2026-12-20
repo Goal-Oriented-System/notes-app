@@ -136,6 +136,13 @@ disposable PostgreSQL. The real Chromium restart journey passed at 1280px and
 375px, including a retained 409 draft and persistence after restart. CI also
 passes the fresh-install migration path on both backends.
 
+Legacy receipt rows retain their original operation ID as the standalone
+command primary key. The migration resets the database sequence above the
+maximum adopted ID, so later writes use the same collision-free ID namespace
+on SQLite and PostgreSQL. A sparse-ID regression retries an old receipt after
+reopening the connection, then creates new receipts beyond the historical ID
+range and checks that all returned operation IDs remain unique.
+
 The reusable-package regression suite is now run as full `tests` discovery in
 CI on SQLite and disposable PostgreSQL. The ported checks resolve the concrete
 standalone models and integration while retaining command authorization,

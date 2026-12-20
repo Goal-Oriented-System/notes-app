@@ -102,7 +102,6 @@ class LegacyUpgradeTests(TransactionTestCase):
         folder = Folder.objects.create(owner=user, name='Existing')
         key = 'legacy-create-key'
         data = {'title': 'Existing note', 'body': 'Saved body'}
-        command = {'folder': folder.pk, 'browser': False, 'targets': {}, 'data': data}
         original = apply(user, folder.pk, 'create_note', data.copy(), key=key)
         note_id = original['result']['id']
 
@@ -115,34 +114,52 @@ class LegacyUpgradeTests(TransactionTestCase):
 
         import hashlib
         import json
-        old_material = [['notes.note', 'notes.revision'], '', command]
-        old_fingerprint = hashlib.sha256(json.dumps(
-            old_material, sort_keys=True, separators=(',', ':'), allow_nan=False
-        ).encode()).hexdigest()
-        old_operation_id = 827
-        old_operation = LegacyOperation.objects.create(
-            id=old_operation_id, scope=f'notes.folder:{folder.pk}', actor_key=f'user:{user.pk}',
-            action='notes.create_note', reason='', at=datetime.now(timezone.utc),
-            key_digest=hashlib.sha256(key.encode()).hexdigest(), fingerprint=old_fingerprint,
-        )
-        LegacyRevision.objects.create(id=uuid4(), operation=old_operation,
-                                      before=None, after=original['result'])
+        old_operation_ids = (4, 23, 81)
+        historical_receipts = [
+            (old_operation_ids[0], key, data),
+            (old_operation_ids[1], 'legacy-sparse-23', {'title': 'Older 23', 'body': 'Saved 23'}),
+            (old_operation_ids[2], 'legacy-sparse-81', {'title': 'Older 81', 'body': 'Saved 81'}),
+        ]
+        for old_operation_id, receipt_key, receipt_data in historical_receipts:
+            command = {'folder': folder.pk, 'browser': False, 'targets': {}, 'data': receipt_data}
+            old_material = [['notes.note', 'notes.revision'], '', command]
+            old_fingerprint = hashlib.sha256(json.dumps(
+                old_material, sort_keys=True, separators=(',', ':'), allow_nan=False
+            ).encode()).hexdigest()
+            old_operation = LegacyOperation.objects.create(
+                id=old_operation_id, scope=f'notes.folder:{folder.pk}', actor_key=f'user:{user.pk}',
+                action='notes.create_note', reason='', at=datetime.now(timezone.utc),
+                key_digest=hashlib.sha256(receipt_key.encode()).hexdigest(), fingerprint=old_fingerprint,
+            )
+            LegacyRevision.objects.create(id=uuid4(), operation=old_operation,
+                                          before=None, after=original['result'])
         LegacyChange.objects.create(object_model='notes.note', object_id=note_id)
 
         executor = MigrationExecutor(connection)
         executor.migrate([('notes', '0002_standalone_integration')])
-        saved_snapshot = LegacyRevision.objects.get(operation_id=old_operation_id).after
+        saved_snapshot = LegacyRevision.objects.get(operation_id=old_operation_ids[0]).after
         connection.close()  # Force the replay through a reopened connection after the migration.
         user = get_user_model().objects.get(pk=user.pk)
 
         replay = apply(user, folder.pk, 'create_note', data.copy(), key=key)
-        self.assertEqual(replay['operation_id'], old_operation_id)
+        self.assertEqual(replay['operation_id'], old_operation_ids[0])
         self.assertEqual(replay['result'], saved_snapshot)
         self.assertEqual(Note.objects.filter(folder=folder).count(), 1)
+
+        new_operation_ids = []
+        for index in range(5):
+            created = apply(user, folder.pk, 'create_note',
+                            {'title': f'Post-upgrade {index}', 'body': 'New'},
+                            key=f'post-upgrade-{index}')
+            new_operation_ids.append(created['operation_id'])
+        self.assertEqual(len(new_operation_ids), len(set(new_operation_ids)))
+        self.assertTrue(set(new_operation_ids).isdisjoint(old_operation_ids))
+        self.assertEqual(apply(user, folder.pk, 'create_note', data.copy(), key=key), replay)
+
         from beedesk_notes.integration import integration
         self.assertTrue(integration().identity_exists(Note, note_id))
 
         with self.assertRaises(NoteError) as error:
             apply(user, folder.pk, 'create_note', {'title': 'Changed', 'body': 'Saved body'}, key=key)
         self.assertEqual((error.exception.code, error.exception.status), ('idempotency_conflict', 409))
-        self.assertEqual(Note.objects.filter(folder=folder).count(), 1)
+        self.assertEqual(Note.objects.filter(folder=folder).count(), 6)

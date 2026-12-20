@@ -1,6 +1,7 @@
 import django.db.models.deletion
 import json
 from django.conf import settings
+from django.core.management.color import no_style
 from django.db import migrations, models
 
 
@@ -48,10 +49,16 @@ def adopt_legacy_evidence(apps, schema_editor):
         root_id = snapshot.get('id', '') if snapshot else ''
         Command.objects.using(Alias).get_or_create(
             folder_id=folder_id, actor_id=actor_id, action=action, key_digest=key_digest,
-            defaults=dict(fingerprint=fingerprint, reason=reason, root_model=root_model,
+            defaults=dict(id=operation_id, fingerprint=fingerprint, reason=reason, root_model=root_model,
                           root_id=root_id, before=before, after=after,
                           legacy_operation_id=operation_id),
         )
+
+    # Explicit historical primary keys do not advance PostgreSQL sequences.
+    # Reset on both backends so new receipts share one collision-free ID space.
+    with connection.cursor() as cursor:
+        for statement in connection.ops.sequence_reset_sql(no_style(), [Command]):
+            cursor.execute(statement)
 
     if 'work_history_change' in tables:
         with connection.cursor() as cursor:
