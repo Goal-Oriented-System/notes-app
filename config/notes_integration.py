@@ -9,6 +9,7 @@ from django.db import transaction
 
 from beedesk_notes.integration import IntegrationError
 from beedesk_notes.model_resolution import get_command_model, get_identity_model
+from config.models import _finalize_command_once
 
 
 class _Receipt:
@@ -75,5 +76,6 @@ class StandaloneIntegration:
         if snapshot:
             row.root_model = root._meta.label_lower
             row.root_id = snapshot['id']
-        row.save(update_fields=['before', 'after', 'root_model', 'root_id'])
+        with _finalize_command_once():
+            row.save(update_fields=['before', 'after', 'root_model', 'root_id'])
         receipt.before, receipt.after = before, after

@@ -1,5 +1,8 @@
 """Standalone-owned Notes tables and the local command journal."""
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 from django.conf import settings
 from django.db import models
 
@@ -8,6 +11,29 @@ from beedesk_notes.models import Label as AbstractLabel
 from beedesk_notes.models import Note as AbstractNote
 from beedesk_notes.models import NoteLabel as AbstractNoteLabel
 from beedesk_notes.models import NoteSection as AbstractNoteSection
+
+
+_command_finalization = ContextVar('notes_command_finalization', default=False)
+
+
+@contextmanager
+def _finalize_command_once():
+    token = _command_finalization.set(True)
+    try:
+        yield
+    finally:
+        _command_finalization.reset(token)
+
+
+class _ProtectedJournalQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise RuntimeError('Standalone journal rows are immutable')
+
+    def delete(self):
+        raise RuntimeError('Standalone journal rows are immutable')
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise RuntimeError('Standalone journal rows are immutable')
 
 
 class Folder(AbstractFolder):
@@ -44,7 +70,7 @@ class NoteLabel(AbstractNoteLabel):
 class StandaloneCommand(models.Model):
     """Standalone idempotency receipt; unrelated to a host tracking package."""
 
-    folder = models.ForeignKey(Folder, on_delete=models.CASCADE)
+    folder = models.ForeignKey(Folder, on_delete=models.PROTECT)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     key_digest = models.CharField(max_length=64)
     fingerprint = models.CharField(max_length=64)
@@ -55,6 +81,22 @@ class StandaloneCommand(models.Model):
     before = models.JSONField(null=True)
     after = models.JSONField(null=True)
     legacy_operation_id = models.BigIntegerField(null=True, unique=True)
+
+    objects = _ProtectedJournalQuerySet.as_manager()
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            fields = set(kwargs.get('update_fields') or ())
+            if (not _command_finalization.get()
+                    or fields != {'before', 'after', 'root_model', 'root_id'}):
+                raise RuntimeError('Standalone command receipts are immutable')
+            previous = type(self)._base_manager.filter(pk=self.pk).values('before', 'after').first()
+            if previous is None or previous['before'] is not None or previous['after'] is not None:
+                raise RuntimeError('Standalone command receipts can only be finalized once')
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise RuntimeError('Standalone command receipts are immutable')
 
     class Meta:
         app_label = 'notes'
@@ -75,3 +117,13 @@ class StandaloneIdentity(models.Model):
         constraints = [
             models.UniqueConstraint(fields=['model_label', 'object_id'], name='notes_local_identity_unique'),
         ]
+
+    objects = _ProtectedJournalQuerySet.as_manager()
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise RuntimeError('Standalone identity reservations are immutable')
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise RuntimeError('Standalone identity reservations are immutable')

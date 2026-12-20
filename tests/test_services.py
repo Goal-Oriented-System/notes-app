@@ -8,9 +8,10 @@ from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.db import connection, connections, transaction
+from django.db.models.deletion import ProtectedError
 from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
 
-from config.models import Folder, Label, Note, NoteLabel, NoteSection, StandaloneCommand
+from config.models import Folder, Label, Note, NoteLabel, NoteSection, StandaloneCommand, StandaloneIdentity
 from beedesk_notes.services import COMMANDS, NoteError, apply, read
 
 
@@ -109,6 +110,49 @@ class Commands(Example, TestCase):
             self.write('create_note', title='Replacement')
         self.assertFalse(Note.objects.exists())
         self.assertEqual(StandaloneCommand.objects.count(), 4)
+
+    def test_standalone_journal_is_immutable_after_finalization(self):
+        original = self.write('create_note', title='Receipt target', key='immutable-create')
+        self.write('delete_note', note_id=original['id'], version=1, key='immutable-delete')
+        command = StandaloneCommand.objects.get(action='notes.create_note', key_digest__isnull=False,
+                                                after__id=original['id'])
+        command_snapshot = (command.fingerprint, command.before, command.after, command.root_model, command.root_id)
+        identity = StandaloneIdentity.objects.get(model_label='notes.note', object_id=original['id'])
+
+        command.fingerprint = 'changed'
+        for attempt in (
+            command.save,
+            command.delete,
+            lambda: StandaloneCommand.objects.filter(pk=command.pk).update(fingerprint='changed'),
+            lambda: StandaloneCommand.objects.filter(pk=command.pk).delete(),
+        ):
+            with self.assertRaises(RuntimeError), transaction.atomic():
+                attempt()
+
+        identity.object_id = 'changed'
+        for attempt in (
+            identity.save,
+            identity.delete,
+            lambda: StandaloneIdentity.objects.filter(pk=identity.pk).update(object_id='changed'),
+            lambda: StandaloneIdentity.objects.filter(pk=identity.pk).delete(),
+        ):
+            with self.assertRaises(RuntimeError), transaction.atomic():
+                attempt()
+
+        with self.assertRaises(ProtectedError), transaction.atomic():
+            Folder.objects.filter(pk=self.pid).delete()
+
+        command.refresh_from_db()
+        identity.refresh_from_db()
+        self.assertEqual((command.fingerprint, command.before, command.after, command.root_model, command.root_id),
+                         command_snapshot)
+        self.assertEqual(identity.object_id, original['id'])
+        self.assertEqual(self.write('create_note', title='Receipt target', key='immutable-create'), original)
+        self.assertFalse(Note.objects.filter(pk=original['id']).exists())
+        with patch.object(Note._meta.pk, 'get_default', return_value=original['id']), self.assertRaisesRegex(
+                NoteError, 'identity_reused'):
+            self.write('create_note', title='Cannot reuse reserved ID')
+        self.assertFalse(Note.objects.filter(pk=original['id']).exists())
 
     def test_no_implicit_or_alternate_admission(self):
         with self.settings(NOTES_POLICY=None), self.assertRaises(PermissionDenied):

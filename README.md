@@ -55,6 +55,11 @@ compare its migration state and row identities on SQLite and PostgreSQL and
 verify its historical references. Destructive schema changes require a
 separate compatibility decision.
 
+The standalone journal finalizes each command receipt once. Ordinary model
+and queryset updates or deletes cannot alter finalized command results or
+identity reservations. Folder deletion is protected while receipts reference
+it, so deleting a folder cannot erase replay evidence indirectly.
+
 ## Standalone reference
 
 The standalone project owns private folder ownership, its models and local
@@ -143,14 +148,14 @@ on SQLite and PostgreSQL. A sparse-ID regression retries an old receipt after
 reopening the connection, then creates new receipts beyond the historical ID
 range and checks that all returned operation IDs remain unique.
 
-The reusable-package regression suite is now run as full `tests` discovery in
-CI on SQLite and disposable PostgreSQL. The ported checks resolve the concrete
+The reusable-package regression suite is run as full `tests` discovery on
+SQLite and disposable PostgreSQL. The ported checks resolve the concrete
 standalone models and integration while retaining command authorization,
 optimistic version checks, race handling, rollback, identity/key protection,
 editor and document behavior, and shared-template assertions. A separate
 test-owned adapter implements receipt and identity storage independently from
 `StandaloneIntegration`; its SQLite test proves create/replay, changed-payload
 conflict, update snapshots and deleted-identity protection while GoOSe and
-`work_history` remain uninstalled. The current local SQLite run passed 48 tests
-with 7 database-lock-dependent skips; PostgreSQL full-suite CI is pending for
-the updated workflow.
+`work_history` remain uninstalled. The current local SQLite run passed 50 tests
+with 7 database-lock-dependent skips. Local disposable PostgreSQL full
+discovery passed all 50 tests.
