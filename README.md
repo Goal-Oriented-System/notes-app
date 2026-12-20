@@ -135,3 +135,15 @@ populated legacy operation/revision/identity replay test passes in CI on
 disposable PostgreSQL. The real Chromium restart journey passed at 1280px and
 375px, including a retained 409 draft and persistence after restart. CI also
 passes the fresh-install migration path on both backends.
+
+The reusable-package regression suite is now run as full `tests` discovery in
+CI on SQLite and disposable PostgreSQL. The ported checks resolve the concrete
+standalone models and integration while retaining command authorization,
+optimistic version checks, race handling, rollback, identity/key protection,
+editor and document behavior, and shared-template assertions. A separate
+test-owned adapter implements receipt and identity storage independently from
+`StandaloneIntegration`; its SQLite test proves create/replay, changed-payload
+conflict, update snapshots and deleted-identity protection while GoOSe and
+`work_history` remain uninstalled. The current local SQLite run passed 48 tests
+with 7 database-lock-dependent skips; PostgreSQL full-suite CI is pending for
+the updated workflow.

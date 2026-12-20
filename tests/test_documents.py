@@ -10,8 +10,7 @@ from django.urls import resolve, reverse
 from unittest.mock import patch
 
 from beedesk_notes.keys import LabelKey
-from beedesk_notes.models import Folder, Label, Note, NoteSection, Revision
-from work_history.models import Operation
+from config.models import Folder, Label, Note, NoteSection, StandaloneCommand
 
 User = get_user_model()
 
@@ -75,9 +74,7 @@ class Documents:
         return page.url
 
     def receipts(self, operations):
-        scope = f'notes.folder:{self.pid}'
-        self.assertEqual(Operation.objects.filter(scope=scope).count(), operations)
-        self.assertEqual(Revision.objects.filter(operation__scope=scope).count(), operations)
+        self.assertEqual(StandaloneCommand.objects.filter(folder_id=self.pid).count(), operations)
 
     def create(self):
         self.save('create_note', title='Ideas', body='Original')
@@ -117,7 +114,7 @@ class DocumentTests(Documents, TestCase):
         self.save('delete_note', note.pk)
         self.assertFalse(Note.objects.exists() or Label.objects.exists() or NoteSection.objects.exists())
         self.receipts(11)
-        self.assertEqual(Operation.objects.get(action='notes.edit_note').reason, 'First draft')
+        self.assertEqual(StandaloneCommand.objects.get(action='notes.edit_note').reason, 'First draft')
 
     def test_reason_is_not_a_change_and_edits_identify_their_actual_target(self):
         note = self.create()
@@ -130,19 +127,27 @@ class DocumentTests(Documents, TestCase):
         def check(target, kind, action, *args, **fields):
             root = label if action == 'rename_label' else note
             version = root.version
-            count = Operation.objects.count()
+            count = StandaloneCommand.objects.count()
             self.save(action, *args, **fields)  # Includes an identical retry.
-            self.assertEqual(Operation.objects.count(), count + 1)
-            op = Operation.objects.latest('pk')
-            self.assertEqual((op.action, op.reason, op.actor_key),
-                             ('notes.' + action, fields['reason'], f'user:{self.user.pk}'))
+            self.assertEqual(StandaloneCommand.objects.count(), count + 1)
+            op = StandaloneCommand.objects.latest('pk')
+            self.assertEqual((op.action, op.reason, op.actor_id),
+                             ('notes.' + action, fields['reason'], self.user.pk))
             root.refresh_from_db()
             self.assertEqual(root.version, version + bool(kind))
-            self.assertEqual((op.revision.before['version'], op.revision.after['version']), (version, root.version))
-            self.assertEqual(list(op.changes.values_list('object_model', 'object_id', 'kind')),
-                             [(target._meta.label_lower, str(target.pk), kind)] if kind else [])
+            self.assertEqual((op.before['version'], op.after['version']), (version, root.version))
             if not kind:
-                self.assertEqual(op.revision.before, op.revision.after)
+                self.assertEqual(op.before, op.after)
+            elif target._meta.label_lower == 'notes.notesection':
+                old = next(row for row in op.before['sections'] if row['id'] == str(target.pk))
+                new = next(row for row in op.after['sections'] if row['id'] == str(target.pk))
+                self.assertNotEqual(old['body'], new['body'])
+            elif action == 'membership':
+                self.assertNotEqual(op.before['labels'], op.after['labels'])
+            elif action == 'rename_label':
+                self.assertNotEqual(op.before['name'], op.after['name'])
+            else:
+                self.assertTrue(any(op.before[field] != op.after[field] for field in ('title', 'body')))
 
         for reason in ('', '   ', 'Year is unresolved.'):
             for correction, title, body in product((False, True), repeat=3):

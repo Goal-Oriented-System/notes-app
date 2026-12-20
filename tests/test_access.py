@@ -6,8 +6,7 @@ from django.conf import settings
 from django.test import TestCase
 from django.urls import reverse
 
-from beedesk_notes.models import Folder, Note
-from work_history.models import Operation
+from config.models import Folder, Note, StandaloneCommand
 from .test_documents import Documents, User
 
 
@@ -33,7 +32,7 @@ class BrowserBoundary(Documents, TestCase):
         self.client.get(url)
         fields['csrfmiddlewaretoken'] = self.client.cookies['csrftoken'].value
         self.assertEqual(self.client.post(url, fields).status_code, 403)
-        self.assertEqual(Operation.objects.count(), 1)
+        self.assertEqual(StandaloneCommand.objects.count(), 1)
         self.assertEqual(Note.objects.get().title, 'Ideas')
 
     def test_host_action_is_optional_and_permitted(self):

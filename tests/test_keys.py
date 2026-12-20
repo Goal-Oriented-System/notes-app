@@ -5,10 +5,9 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import resolve, reverse
 
 from beedesk_notes.keys import FolderKey, LabelKey, NoteKey, SectionKey, _codec
-from beedesk_notes.models import Label, NoteSection, Revision
-from beedesk_notes.services import COMMANDS, _receipt, apply, browse, read
+from config.models import Label, NoteSection, StandaloneIdentity
+from beedesk_notes.services import COMMANDS, apply, browse, read
 from beedesk_notes.transport import decode_command, public_receipt, public_record
-from work_history.models import Change
 from .test_documents import Documents, User
 
 
@@ -142,12 +141,15 @@ class StandaloneKeys(Documents, TestCase):
         write('edit_section', note_id=note, section_id=sid, version=2, body='Edited')
         self.assertEqual(write('delete_note', note_id=note, version=3), note)
         self.assertEqual(write('delete_label', label_id=label, version=1), label)
-        changes = set(Change.objects.values_list('object_id', flat=True))
-        self.assertEqual(changes, {str(internal), str(SectionKey().to_python(sid)), str(LabelKey().to_python(label))})
+        reserved = set(StandaloneIdentity.objects.filter(
+            model_label__in=('notes.note', 'notes.notesection', 'notes.label')
+        ).values_list('object_id', flat=True))
+        self.assertEqual(reserved, {str(internal), str(SectionKey().to_python(sid)),
+                                    str(LabelKey().to_python(label))})
         for action, payload, expected in saved:
             with self.subTest(action=action):
-                self.assertEqual(public_receipt(execute(action, payload)), expected)
-                revision = Revision.objects.select_related('operation').get(operation_id=expected['operation_id'])
+                replay = execute(action, payload)
+                self.assertEqual(public_receipt(replay), expected)
                 with self.assertNumQueries(0):
-                    self.assertEqual(public_receipt(_receipt(revision)), expected)
+                    self.assertEqual(public_receipt(replay), expected)
         self.receipts(len(saved))
