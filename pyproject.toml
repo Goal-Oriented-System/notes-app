@@ -7,7 +7,7 @@ name = "beedesk-notes"
 version = "0.1.0.dev0"
 description = "Folder-scoped Django notes, labels and owned sections"
 requires-python = ">=3.12"
-dependencies = ["Django>=6.1,<6.2", "Jinja2>=3.1", "goose-api==0.1.0.dev0", "sqids==0.5.2"]
+dependencies = ["Django>=6.1,<6.2", "Jinja2>=3.1", "sqids==0.5.2"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/beedesk_notes"]

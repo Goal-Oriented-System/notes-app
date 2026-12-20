@@ -8,9 +8,8 @@ from django.test import TestCase
 from django.urls import reverse
 
 from beedesk_notes.editor import EditForm
-from beedesk_notes.models import Label, Note, NoteSection
+from config.models import Label, Note, NoteSection, StandaloneCommand, StandaloneIdentity
 from beedesk_notes.services import apply
-from work_history.models import Change, Operation
 from .test_documents import Documents, context, label_keys
 
 
@@ -38,9 +37,9 @@ class Editors(Documents, TestCase):
                 row = Note.objects.get(pk=before['id'])
                 self.assertEqual((row.title, row.body, row.version),
                                  (expected['title'], expected['body'], expected['version']))
-                op = Operation.objects.latest('pk')
-                self.assertEqual((op.revision.before, op.revision.after), (before, expected))
-                self.assertEqual(op.changes.count(), int(edit_title or edit_body))
+                op = StandaloneCommand.objects.latest('pk')
+                self.assertEqual((op.before, op.after), (before, expected))
+                self.assertEqual(int(op.before != op.after), int(edit_title or edit_body))
         self.receipts(32)
 
     def test_browser_textarea_noop_and_sibling_edit_preserve_evidence(self):
@@ -64,21 +63,21 @@ class Editors(Documents, TestCase):
         browser_submission()
         note.refresh_from_db()
         self.assertEqual((note.title, note.body), original)
-        operation = Operation.objects.latest('pk')
-        self.assertEqual((operation.revision.before, operation.revision.after),
+        operation = StandaloneCommand.objects.latest('pk')
+        self.assertEqual((operation.before, operation.after),
                          ({'id': str(note.pk), 'title': original[0], 'body': original[1],
                            'version': 1, 'labels': [], 'sections': []},
                           {'id': str(note.pk), 'title': original[0], 'body': original[1],
                            'version': 1, 'labels': [], 'sections': []}))
-        self.assertFalse(operation.changes.exists())
+        self.assertEqual(operation.before, operation.after)
 
         browser_submission(title='Sibling title')
         note.refresh_from_db()
         self.assertEqual((note.title, note.body), ('Sibling title', original[1]))
-        operation = Operation.objects.latest('pk')
-        self.assertEqual(operation.revision.before['body'], original[1])
-        self.assertEqual(operation.revision.after['body'], original[1])
-        self.assertEqual(operation.changes.count(), 1)
+        operation = StandaloneCommand.objects.latest('pk')
+        self.assertEqual(operation.before['body'], original[1])
+        self.assertEqual(operation.after['body'], original[1])
+        self.assertEqual(int(operation.before != operation.after), 1)
 
     def test_label_and_section_noops_then_real_edits(self):
         for separator in ('\r', '\n', '\r\n', '\r\n\n\r'):
@@ -93,9 +92,9 @@ class Editors(Documents, TestCase):
                         ('rename_label', [label['id']], dict(name=browser), label),
                         ('edit_section', [note['id'], sid], dict(body=browser), full)):
                     self.save(action, *args, **data)
-                    op = Operation.objects.latest('pk')
-                    self.assertEqual((op.revision.before, op.revision.after), (expected, expected))
-                    self.assertFalse(op.changes.exists())
+                    op = StandaloneCommand.objects.latest('pk')
+                    self.assertEqual((op.before, op.after), (expected, expected))
+                    self.assertEqual(op.before, op.after)
                 self.save('edit_section', note['id'], sid, body='Changed\r\ntext')
                 self.save('rename_label', label['id'], name='Changed\r\nname')
                 self.assertEqual(NoteSection.objects.get(pk=sid).body, 'Changed\ntext')
@@ -129,7 +128,7 @@ class LabelDrafts(Documents, TestCase):
             note.refresh_from_db()
             self.folder.refresh_from_db()
             return (note.version, note.title, note.body, set(note.labels.values_list('pk', flat=True)),
-                    Operation.objects.count(), Change.objects.count())
+                    StandaloneCommand.objects.count(), StandaloneIdentity.objects.count())
 
         before = state()
         response = self.client.post(*submission)

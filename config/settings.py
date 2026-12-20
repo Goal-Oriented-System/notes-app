@@ -25,10 +25,12 @@ INSTALLED_APPS = [
     'django.contrib.contenttypes',
     'django.contrib.sessions',
     'django.contrib.staticfiles',
-    'work_history.apps.StandaloneConfig',
     'beedesk_notes',
 ]
-NOTES_POLICY = 'beedesk_notes.policy.OwnerPolicy'
+NOTES_MODEL_MODULE = 'config.models'
+NOTES_POLICY = 'config.policy.OwnerPolicy'
+NOTES_INTEGRATION = 'config.notes_integration.StandaloneIntegration'
+MIGRATION_MODULES = {'notes': 'config.migrations.notes'}
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',

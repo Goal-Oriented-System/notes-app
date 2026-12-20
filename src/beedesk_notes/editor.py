@@ -12,8 +12,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods
 
-from work_history.operations import OperationError
-
+from .integration import IntegrationError
 from .keys import LabelKey
 from .links import link
 from .pages import page
@@ -200,7 +199,7 @@ def submit(request, scope, pid, action, ids):
                     raise NoteError('invalid_label_ids') from None
             receipt = apply(actor, pid, action, command, key=fields['intent'],
                             browser=True, context=context, **ids)
-    except (NoteError, OperationError) as exc:
+    except (NoteError, IntegrationError) as exc:
         # Render the bound draft only after rollback and fresh authorization.
         actor = policy().reader(request, pid, scope)
         return display(request, actor, pid, action, ids, fields=fields, error=exc.code)

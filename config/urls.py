@@ -5,12 +5,13 @@ from django.urls import include, path, register_converter
 from django.views.decorators.cache import never_cache
 
 from beedesk_notes.keys import FolderKey
-from beedesk_notes.models import Folder
+from beedesk_notes.model_resolution import get_folder_model
 
 
 @never_cache
 @login_required
 def home(request):
+    Folder = get_folder_model()
     return render(request, 'home.html', {'folders': Folder.objects.filter(owner=request.user).order_by('name', 'pk')})
 
 

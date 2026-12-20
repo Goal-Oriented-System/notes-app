@@ -1,156 +1,164 @@
 # Notes for Django
 
-Open a private folder, search notes, edit text and sections, and manage shared
-labels. The example uses Django login, server-rendered HTML, SQLite and local
-tracking. It runs without graph, teams, work sessions, DRF endpoints, host
-navigation or a second server. It is for fresh synthetic databases only.
+Notes is a reusable Django application for folder-scoped notes, sections and
+labels. Its domain rules, validation, command service, forms and templates live
+in `beedesk_notes`. Installation-specific models, migrations, permissions and
+tracking live in the host project.
 
-## Run the example
+## Model and integration boundary
 
-Use Python 3.12 or later and a clean checkout. These commands use your
-existing GitHub SSH access for the private dependency. They do not change
-global Git settings. The source pin in requirements.txt is also used by CI.
+The package defines abstract `Folder`, `Note`, `NoteSection`, `Label` and
+`NoteLabel` models. It resolves the concrete classes by the `notes` app label
+through `get_folder_model()`, `get_note_model()`, `get_note_section_model()`,
+`get_label_model()` and `get_note_label_model()`, in the same style as
+Django's `get_user_model()`. The installation sets one `NOTES_MODEL_MODULE`
+whose import registers all five concrete classes. Each concrete class keeps
+the `notes` app label. This keeps model resolution small and avoids an
+independent plugin registry per model.
+
+The host also selects `NOTES_POLICY` and `NOTES_INTEGRATION`. A policy owns
+folder access, browser identity and assignment checks. An integration owns the
+small command boundary used by `services.apply`: transactional admission and
+replay, immutable result storage, and identity tombstones. The shared service
+owns input validation, locking, optimistic versions, mutations and no-op
+behavior. A GoOSe host can implement admission and history recording with its
+own tracking models; the reusable package does not import GoOSe or
+`work_history`.
+
+## Migration ownership and upgrade strategy
+
+Hosts set `MIGRATION_MODULES['notes']` to their migration package. The
+installation owns concrete-model schema and any integration tables. The
+standalone reference uses `config.models` and `config.migrations.notes`.
+Main-server owns its Notes models and tracking fields and will maintain its
+own migration graph.
+
+The migration baseline retains app label `notes`, the existing table names,
+Folder integer primary keys, UUID object primary keys, and public key formats.
+The package's existing `notes.0001_initial` name stays in place, but its new
+installation schema does not create a tracking Revision table or depend on a
+tracking app. A database that already recorded the earlier 0001 does not run
+it again; old tracking/evidence tables and saved rows are left in place.
+Standalone migration `0002_standalone_integration` adds its command and
+identity tables. If the old standalone `work_history_operation` and
+`notes_revision` tables exist, it copies Notes command key digests,
+fingerprints, action, original operation IDs and before/after snapshots into
+the local receipt journal. It also copies historical Notes object IDs from
+`work_history_change` into the local identity reservation table. Original
+evidence rows and links remain untouched. After restart, retrying the same
+actor/folder/action/key and payload returns the original operation ID and
+snapshot; changing the payload for that key returns `idempotency_conflict`
+without creating another note. Fresh installs have no legacy tables, so this
+adoption step is a no-op. No existing row, primary key, public identifier,
+app label, or saved evidence is deleted or rewritten. Before a host adopts this schema,
+compare its migration state and row identities on SQLite and PostgreSQL and
+verify its historical references. Destructive schema changes require a
+separate compatibility decision.
+
+The standalone journal reserves rows through the integration's private,
+capability-guarded path. Ordinary manager or queryset `create`,
+`get_or_create`, `update_or_create` and `bulk_create` calls, and direct model
+saves, cannot add command receipts or identity reservations. Each command
+receipt finalizes once. Ordinary updates or deletes cannot alter finalized
+results or reservations. Folder deletion is protected while receipts
+reference it, so deleting a folder cannot erase replay evidence indirectly.
+
+## Standalone reference
+
+The standalone project owns private folder ownership, its models and local
+command journal. It runs without installing `goose-api` or `work_history`.
+For a clean checkout:
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0='url.git@github.com:.insteadOf' \
-  GIT_CONFIG_VALUE_0='https://github.com/' python -m pip install -r requirements.txt -e .
+python -m pip install -e .
 python manage.py migrate
 python manage.py createsuperuser --username local --email local@example.invalid
-python manage.py shell -c "from django.contrib.auth import get_user_model; from beedesk_notes.models import Folder; Folder.objects.get_or_create(name='Notebook',owner=get_user_model().objects.get(username='local'))"
+python manage.py shell -c "from django.contrib.auth import get_user_model; from config.models import Folder; Folder.objects.get_or_create(name='Notebook', owner=get_user_model().objects.get(username='local'))"
 python manage.py runserver 127.0.0.1:8000
 ```
 
 Visit http://127.0.0.1:8000/ and sign in. Superuser status gives no folder
-access. Only the assigned owner sees Notebook. Add a note and a section,
-create a label, attach it, and search for the section text. Stop and restart
-the last command to see the saved document. An attached label must be
-unlinked before deletion. This local example stores its key and database
-under `.local/`. Keep them private. Do not use its debug settings in production.
+access; the folder owner is the only user who sees it. Add a note and section,
+create and attach a label, and search section text. Restart the server to
+verify persistence. The local key and SQLite database are under `.local/`.
 
-## Reproduce the wheels
+## Embed in a host
 
-Use a clean builder with `python -m pip install -r build-requirements.txt`.
-From the Notes checkout, with a separate trusted checkout of goose-api, use
-two new output directories. Supply an exact reviewed Notes commit in
-NOTES_SHA and its reported SHA-256 in NOTES_DIGEST.
+Install the Notes wheel alongside Django auth and content types. Register
+concrete models under app label `notes` and set the host-owned modules:
 
-```sh
-upstream=038e28f24605c515c2669a47dccbfddd39d38855
-digest=968f017acdd95343c61e5b25ca111c00039f804a179828ffacc32c23fa409a25
-out=$(mktemp -d)
-(cd ../goose-api && bash wheel_tests/build.sh "$upstream" "$out/upstream")
-bash build.sh "$NOTES_SHA" "$out/notes"
-printf '%s  %s\n' "$digest" "$out"/upstream/*.whl | shasum -a 256 -c -
-printf '%s  %s\n' "$NOTES_DIGEST" "$out"/notes/*.whl | shasum -a 256 -c -
+```python
+INSTALLED_APPS += ["beedesk_notes"]
+NOTES_MODEL_MODULE = "host.notes_models"
+NOTES_POLICY = "host.notes_policy.NotesPolicy"
+NOTES_INTEGRATION = "host.notes_integration.NotesIntegration"
+MIGRATION_MODULES = {**MIGRATION_MODULES, "notes": "host.migrations.notes"}
 ```
 
-Stop if either digest differs. Versions alone do not identify private
-development builds. Install the two verified local wheel files together in
-a fresh Python environment. Run outside the checkout to exclude source
-imports. No publishing step is required.
+Concrete `Note` and `Label` models may inherit host tracking mixins and declare
+their tracking relations. Keep organization, project, session and history
+behavior in the host. The integration needs four operations: `admit(...)`
+must be a transaction-bound context yielding a receipt and whether the command
+is new; `record(receipt, root, before, after)` stores the committed result;
+`identity_exists(model, pk)` checks permanent identity reservations; and
+`protect_identity(model, pk)` reserves an identity before deletion. It must
+enforce authorization on replay, exact-command idempotency, atomic rollback,
+and identity immutability. The policy provides `allowed`, `reader`, `prepare`
+and `writer`; host authorization is rechecked after waits and before commit.
 
-```sh
-python3 -m venv "$out/venv"
-source "$out/venv/bin/activate"
-python -m pip install "$out"/upstream/*.whl "$out"/notes/*.whl 'psycopg[binary]>=3.2,<4'
-python -m pip check
-mkdir "$out/example"
-git archive "$NOTES_SHA" config templates manage.py tests package.json package-lock.json | tar -x -C "$out/example"
-cd "$out/example"
-npm ci --ignore-scripts --no-audit --no-fund
-python manage.py check
-python manage.py makemigrations --check --dry-run
-python manage.py test tests -v2
-```
-
-For PostgreSQL use a disposable loopback service with database creation
-rights for its test role. Provide EXAMPLE_TEST_PGPORT and
-EXAMPLE_TEST_PGPASSWORD privately. Run
-`python manage.py test tests --settings=config.postgres_ci -v2`.
-The shared-template tests also use Node 22, pinned test-only Nunjucks and parse5 packages.
-For the real restart walkthrough on Python 3.12 install `playwright==1.62.0`,
-set CHROMIUM_BIN to a local Chromium binary or run `playwright install chromium`,
-then run `python tests/restart.py`. The script uses disposable data and a
-temporary login at desktop and narrow widths.
-
-## Embed the wheel
-
-Install `beedesk_notes` (app label `notes`) alongside auth, content types,
-and the upstream tracking app. Django HTML hosts that render the shared Notes
-templates also configure the Jinja2 backend with
-`beedesk_notes.environment.environment`; the Notes backend loads the packaged
-templates and the host's configured template directories. Storeys uses the
-same templates through its Nunjucks exporter. See config/settings.py for the
-standalone configuration.
-Use one transactional default database, Django session, authentication and
-CSRF middleware, request template context and app template discovery.
-Register the folder converter once, then include the Notes routes.
+For a Django HTML host, configure session, authentication and CSRF middleware,
+the shared Jinja2 template backend, and the Notes URL converter once:
 
 ```python
 from django.urls import include, path, register_converter
 from beedesk_notes.keys import FolderKey
 
 register_converter(FolderKey, "notes_folder")
-urlpatterns = [
-    path("folders/<notes_folder:folder_id>/", include("beedesk_notes.urls")),
-]
+urlpatterns += [path("folders/<notes_folder:folder_id>/", include("beedesk_notes.urls"))]
 ```
 
-Add Django's Jinja2 backend for Notes' shared templates. The Notes environment
-loads the packaged templates after any host template directories and supplies
-the standard `url` and `static` helpers. Keep the host's existing Django
-template backend for its own templates.
+`NOTES_BASE_TEMPLATE` selects host navigation. A host may override
+`notes/actions.html` and `notes/edit_actions.html` for optional actions; every
+destination must check permission again. See `KEYS.md` for the stable public
+ID contract.
 
-```python
-TEMPLATES.append({
-    "BACKEND": "django.template.backends.jinja2.Jinja2",
-    "DIRS": [BASE_DIR / "templates"],
-    "APP_DIRS": False,
-    "OPTIONS": {"environment": "beedesk_notes.environment.environment"},
-})
-```
+## Verification checkpoint
 
-An optional parent `<slug:scope>` precedes the folder. Pass the integer PK
-and internal UUIDs to reverse(). The [public ID contract](KEYS.md) describes
-the route, form, JSON and receipt adapters. Keep model labels and internal
-keys in evidence. Never reuse a deleted identity.
+The architecture acceptance covers fresh and existing-data installs on SQLite
+and PostgreSQL, a standalone run with neither GoOSe nor `work_history`, a
+separate tracking adapter, the main-server GoOSe integration, browser journeys,
+and S8 regression coverage. This Notes PR is the reusable-package checkpoint;
+main-server integration remains gated on its independent review and merge.
 
-Choose one trusted NOTES_POLICY class by dotted path. Missing policy denies
-access. The example's OwnerPolicy uses `work_history.apps.StandaloneConfig`
-and `local_write`. An integrated host supplies its own policy and upstream
-session-bound admission. Standalone writes are disabled there. A folder
-with no owner has no standalone grant. Hosts provision folders and own any
-mapping to external data.
+Local checkpoint evidence so far: the standalone model/command and legacy
+upgrade tests pass on SQLite; Django checks and migration drift checks pass; an upgrade simulated
+from the pre-refactor SQLite migration history retained the existing Folder
+PK, Note UUID/body and `notes_revision` table, adopted its operation/revision
+into the standalone journal, and reserved prior change identities. Retrying
+that exact create returned the original operation ID and snapshot after the
+upgrade; a changed payload returned 409 without a duplicate row. The same
+populated legacy operation/revision/identity replay test passes in CI on
+disposable PostgreSQL. The real Chromium restart journey passed at 1280px and
+375px, including a retained 409 draft and persistence after restart. CI also
+passes the fresh-install migration path on both backends.
 
-- `allowed(actor, folder_id, write=...)` returns True only for present
-  access. Consult current database grants on every call, including after
-  waits. `reader(request, folder_id, scope)` authenticates the browser and
-  checks parent scope. `prepare(actor, folder_id, correction)` supplies an
-  opaque string signed into the form. `writer(request, folder_id, scope, basis)`
-  is a context manager yielding the current actor and trusted command
-  context. Check the login and mapping through commit. Translate denial to
-  PermissionDenied and a changed assignment to NoteError('stale_basis', 409).
-- `admit(actor, folder_id, context, **command)` resolves the authoritative
-  scope and returns a transactional context yielding an operation and fresh
-  flag. The command contains root, revision_model, key, action, command and
-  reason. Preserve current authorization on replay, including the complete
-  saved revision. No request parameter may choose the policy or writer.
-- Call `beedesk_notes.services.apply(actor, folder_id, action, data, key=...,
-  context=..., **targets)` for every mutation. Use COMMANDS for fields and
-  integer versions. Only HTML sets browser=True to preserve native line
-  endings. Retrying the exact command returns its committed result, including
-  after deletion. The result carries operation_id. A real no-op has a
-  revision but no Change. Call read or browse for current content. External
-  atomic blocks and savepoints participate in the same transaction. Direct
-  ORM writes, bulk edits, SQL, other database aliases and client snapshots
-  are unsupported.
-- Select NOTES_BASE_TEMPLATE for navigation. Override `notes/actions.html`
-  in the host template directory for optional links on live records. It
-  receives request, folder, resource and record. Use named routes, check
-  permission before showing a link and again at its destination. See
-  tests/test_access.py. `notes/edit_actions.html` adds host-only editing
-  controls. Both slots are empty by default.
+Legacy receipt rows retain their original operation ID as the standalone
+command primary key. The migration resets the database sequence above the
+maximum adopted ID, so later writes use the same collision-free ID namespace
+on SQLite and PostgreSQL. A sparse-ID regression retries an old receipt after
+reopening the connection, then creates new receipts beyond the historical ID
+range and checks that all returned operation IDs remain unique.
 
-See [the transfer record](TRANSFER.md) for retained host checks and rollback.
+The reusable-package regression suite is run as full `tests` discovery on
+SQLite and disposable PostgreSQL. The ported checks resolve the concrete
+standalone models and integration while retaining command authorization,
+optimistic version checks, race handling, rollback, identity/key protection,
+editor and document behavior, and shared-template assertions. A separate
+test-owned adapter implements receipt and identity storage independently from
+`StandaloneIntegration`; its SQLite test proves create/replay, changed-payload
+conflict, update snapshots and deleted-identity protection while GoOSe and
+`work_history` remain uninstalled. The current local SQLite run passed 50 tests
+with 7 database-lock-dependent skips. Local disposable PostgreSQL full
+discovery passed all 50 tests.
