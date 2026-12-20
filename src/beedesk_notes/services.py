@@ -44,6 +44,12 @@ def _uuid(value):
     raise NoteError('invalid_id')
 
 
+def _validate_idempotency_key(key):
+    if (not isinstance(key, str) or not 1 <= len(key) <= 255
+            or any(not 0x21 <= ord(character) <= 0x7e for character in key)):
+        raise NoteError('invalid_idempotency_key')
+
+
 def _validate_text(field, value, limit=None):
     if (not isinstance(value, str) or '\x00' in value or (limit and len(value) > limit)
             or (field in ('title', 'name') and not value.strip())):
@@ -267,6 +273,7 @@ def _preserve_originals(action, data, ids, before):
 @transaction.atomic
 def apply(actor, folder_id, action, data, *, key, context=None, browser=False, **targets):
     """The sole writer. Resolve admission from configuration, never from client input."""
+    _validate_idempotency_key(key)
     require_folder(actor, folder_id, write=True)
     if not isinstance(data, dict):
         raise NoteError('invalid_command')

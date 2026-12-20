@@ -35,6 +35,24 @@ class Commands(Example, TestCase):
         self.assertFalse(any(m == 'api' or m.startswith(('api.', 'apps.desk', 'rest_framework')) for m in sys.modules))
         self.assertFalse(any(t.startswith(('api_', 'session_history_')) for t in connection.introspection.table_names()))
 
+    def test_idempotency_keys_are_validated_before_admission(self):
+        invalid = (None, 42, '', ' ', 'bad key', 'x' * 256, '\x00', '\x7f', 'é')
+        commands_before = StandaloneCommand.objects.count()
+        notes_before = Note.objects.count()
+        with patch('beedesk_notes.services.integration') as resolve_integration:
+            for key in invalid:
+                with self.subTest(key=repr(key)), self.assertRaises(NoteError) as error:
+                    apply(self.user, self.pid, 'create_note', {'title': 'Rejected'}, key=key)
+                self.assertEqual((error.exception.code, error.exception.status),
+                                 ('invalid_idempotency_key', 400))
+                self.assertEqual(StandaloneCommand.objects.count(), commands_before)
+                self.assertEqual(Note.objects.count(), notes_before)
+            resolve_integration.assert_not_called()
+
+        first = apply(self.user, self.pid, 'create_note', {'title': 'One-char key'}, key='!')
+        last = apply(self.user, self.pid, 'create_note', {'title': 'Max key'}, key='~' * 255)
+        self.assertEqual((first['status'], last['status']), (201, 201))
+
     def test_replay_combined_and_relationship_effects(self):
         command = dict(note_id=self.nid, title='Second', body='Text', version=2, label_ids=[self.lid])
         result = self.write('replace_note', key='replace', **command)

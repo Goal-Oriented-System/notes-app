@@ -154,6 +154,7 @@ class LegacyUpgradeTests(TransactionTestCase):
             new_operation_ids.append(created['operation_id'])
         self.assertEqual(len(new_operation_ids), len(set(new_operation_ids)))
         self.assertTrue(set(new_operation_ids).isdisjoint(old_operation_ids))
+        self.assertGreater(min(new_operation_ids), max(old_operation_ids))
         self.assertEqual(apply(user, folder.pk, 'create_note', data.copy(), key=key), replay)
 
         from beedesk_notes.integration import integration
