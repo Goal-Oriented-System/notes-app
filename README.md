@@ -39,9 +39,18 @@ The package's existing `notes.0001_initial` name stays in place, but its new
 installation schema does not create a tracking Revision table or depend on a
 tracking app. A database that already recorded the earlier 0001 does not run
 it again; old tracking/evidence tables and saved rows are left in place.
-Standalone migration `0002_standalone_integration` adds only its command and
-identity tables. No existing row, primary key, public identifier, app label,
-or saved evidence is deleted or rewritten. Before a host adopts this schema,
+Standalone migration `0002_standalone_integration` adds its command and
+identity tables. If the old standalone `work_history_operation` and
+`notes_revision` tables exist, it copies Notes command key digests,
+fingerprints, action, original operation IDs and before/after snapshots into
+the local receipt journal. It also copies historical Notes object IDs from
+`work_history_change` into the local identity reservation table. Original
+evidence rows and links remain untouched. After restart, retrying the same
+actor/folder/action/key and payload returns the original operation ID and
+snapshot; changing the payload for that key returns `idempotency_conflict`
+without creating another note. Fresh installs have no legacy tables, so this
+adoption step is a no-op. No existing row, primary key, public identifier,
+app label, or saved evidence is deleted or rewritten. Before a host adopts this schema,
 compare its migration state and row identities on SQLite and PostgreSQL and
 verify its historical references. Destructive schema changes require a
 separate compatibility decision.
@@ -118,7 +127,11 @@ main-server integration remains gated on its independent review and merge.
 Local checkpoint evidence so far: the 3 standalone command/model tests pass on
 SQLite; Django checks and migration drift checks pass; an upgrade simulated
 from the pre-refactor SQLite migration history retained the existing Folder
-PK, Note UUID/body and `notes_revision` table while adding only the standalone
-integration tables. The real Chromium restart journey passed at 1280px and
-375px, including a retained 409 draft and persistence after restart. The
-disposable PostgreSQL job is still required before review handoff.
+PK, Note UUID/body and `notes_revision` table, adopted its operation/revision
+into the standalone journal, and reserved prior change identities. Retrying
+that exact create returned the original operation ID and snapshot after the
+upgrade; a changed payload returned 409 without a duplicate row. The real
+Chromium restart journey passed at 1280px and 375px, including a retained 409
+draft and persistence after restart. Disposable PostgreSQL covers the fresh
+standalone migration path; populated legacy PostgreSQL upgrade/replay remains
+to be verified.

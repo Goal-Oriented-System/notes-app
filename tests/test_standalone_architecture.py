@@ -1,10 +1,13 @@
 import sys
+from datetime import datetime, timezone
 from uuid import uuid4
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
+from django.db import connection, models
+from django.db.migrations.executor import MigrationExecutor
 
 from config.models import Folder, Label, Note, NoteLabel, NoteSection
 from beedesk_notes.model_resolution import (
@@ -13,6 +16,42 @@ from beedesk_notes.model_resolution import (
 )
 from beedesk_notes.integration import integration
 from beedesk_notes.services import NoteError, apply, read
+
+
+class LegacyOperation(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    scope = models.CharField(max_length=200)
+    actor_key = models.CharField(max_length=200)
+    action = models.CharField(max_length=80)
+    reason = models.CharField(max_length=500, blank=True)
+    at = models.DateTimeField()
+    key_digest = models.CharField(max_length=64)
+    fingerprint = models.CharField(max_length=64)
+
+    class Meta:
+        app_label = 'notes'
+        db_table = 'work_history_operation'
+
+
+class LegacyRevision(models.Model):
+    id = models.UUIDField(primary_key=True)
+    operation = models.OneToOneField(LegacyOperation, on_delete=models.PROTECT)
+    before = models.JSONField(null=True)
+    after = models.JSONField(null=True)
+
+    class Meta:
+        app_label = 'notes'
+        db_table = 'notes_revision'
+
+
+class LegacyChange(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    object_model = models.CharField(max_length=128)
+    object_id = models.CharField(max_length=200)
+
+    class Meta:
+        app_label = 'notes'
+        db_table = 'work_history_change'
 
 
 class StandaloneArchitectureTests(TestCase):
@@ -55,3 +94,55 @@ class StandaloneArchitectureTests(TestCase):
             read(self.other, self.folder.pk, 'notes')
         with self.assertRaises(PermissionDenied):
             apply(self.other, self.folder.pk, 'create_note', {'title': 'No'}, key='nope')
+
+
+class LegacyUpgradeTests(TransactionTestCase):
+    def test_legacy_receipt_replays_after_upgrade_without_a_duplicate(self):
+        user = get_user_model().objects.create_user('legacy-owner')
+        folder = Folder.objects.create(owner=user, name='Existing')
+        key = 'legacy-create-key'
+        data = {'title': 'Existing note', 'body': 'Saved body'}
+        command = {'folder': folder.pk, 'browser': False, 'targets': {}, 'data': data}
+        original = apply(user, folder.pk, 'create_note', data.copy(), key=key)
+        note_id = original['result']['id']
+
+        executor = MigrationExecutor(connection)
+        executor.migrate([('notes', '0001_initial')])
+        with connection.schema_editor() as editor:
+            editor.create_model(LegacyOperation)
+            editor.create_model(LegacyChange)
+            editor.create_model(LegacyRevision)
+
+        import hashlib
+        import json
+        old_material = [['notes.note', 'notes.revision'], '', command]
+        old_fingerprint = hashlib.sha256(json.dumps(
+            old_material, sort_keys=True, separators=(',', ':'), allow_nan=False
+        ).encode()).hexdigest()
+        old_operation_id = 827
+        old_operation = LegacyOperation.objects.create(
+            id=old_operation_id, scope=f'notes.folder:{folder.pk}', actor_key=f'user:{user.pk}',
+            action='notes.create_note', reason='', at=datetime.now(timezone.utc),
+            key_digest=hashlib.sha256(key.encode()).hexdigest(), fingerprint=old_fingerprint,
+        )
+        LegacyRevision.objects.create(id=uuid4(), operation=old_operation,
+                                      before=None, after=original['result'])
+        LegacyChange.objects.create(object_model='notes.note', object_id=note_id)
+
+        executor = MigrationExecutor(connection)
+        executor.migrate([('notes', '0002_standalone_integration')])
+        saved_snapshot = LegacyRevision.objects.get(operation_id=old_operation_id).after
+        connection.close()  # Force the replay through a reopened connection after the migration.
+        user = get_user_model().objects.get(pk=user.pk)
+
+        replay = apply(user, folder.pk, 'create_note', data.copy(), key=key)
+        self.assertEqual(replay['operation_id'], old_operation_id)
+        self.assertEqual(replay['result'], saved_snapshot)
+        self.assertEqual(Note.objects.filter(folder=folder).count(), 1)
+        from beedesk_notes.integration import integration
+        self.assertTrue(integration().identity_exists(Note, note_id))
+
+        with self.assertRaises(NoteError) as error:
+            apply(user, folder.pk, 'create_note', {'title': 'Changed', 'body': 'Saved body'}, key=key)
+        self.assertEqual((error.exception.code, error.exception.status), ('idempotency_conflict', 409))
+        self.assertEqual(Note.objects.filter(folder=folder).count(), 1)

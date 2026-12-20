@@ -46,7 +46,7 @@ class StandaloneCommand(models.Model):
 
     folder = models.ForeignKey(Folder, on_delete=models.CASCADE)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
-    key = models.CharField(max_length=128)
+    key_digest = models.CharField(max_length=64)
     fingerprint = models.CharField(max_length=64)
     action = models.CharField(max_length=64)
     reason = models.CharField(max_length=500, blank=True)
@@ -54,11 +54,13 @@ class StandaloneCommand(models.Model):
     root_id = models.CharField(max_length=64, blank=True)
     before = models.JSONField(null=True)
     after = models.JSONField(null=True)
+    legacy_operation_id = models.BigIntegerField(null=True, unique=True)
 
     class Meta:
         app_label = 'notes'
         constraints = [
-            models.UniqueConstraint(fields=['folder', 'actor', 'key'], name='notes_local_command_key'),
+            models.UniqueConstraint(fields=['folder', 'actor', 'action', 'key_digest'],
+                                    name='notes_local_command_key'),
         ]
 
 
