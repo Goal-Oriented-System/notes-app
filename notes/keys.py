@@ -12,7 +12,7 @@ _codec = Sqids(alphabet=_ALPHABET, min_length=6)
 
 
 class ScopeKey:
-    regex = r'f-[bcdghjklmnpqrstvwxyz]{6,34}'
+    regex = r'f-[bcdghjklmnpqrstvwxyz]{6,16}'
 
     def to_url(self, value):
         if type(value) is not int or not 0 < value < 2**63:

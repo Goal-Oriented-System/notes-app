@@ -50,6 +50,9 @@ class PublicKeys(SimpleTestCase):
                 with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                     converter.to_python(value)
 
+        with self.assertRaises(ValueError):
+            ScopeKey().to_python('f-' + 'b' * 17)
+
     def test_only_decode_typed_input_fields(self):
         body = dict(note_id='n-txrbqg', section_id='s-txrbqg', label_id='l-txrbqg',
                     label_ids=['l-txrbqg'], title='n-txrbqg', version=1)
