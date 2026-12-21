@@ -15,6 +15,7 @@ class PublicKeys(SimpleTestCase):
     def test_fixed_vectors_and_word_boundaries(self):
         folder = ScopeKey()
         for pk, key in [(1, 'f-mxtbtl'), (7, 'f-znytrk'),
+                        (2476098, 'f-hhhhhh'), (2476099, 'f-pksssss'),
                         (2**63 - 1, 'f-zlbvxrqwzchhppkk')]:
             self.assertEqual(folder.to_url(pk), key)
             self.assertEqual(folder.to_python(key), pk)
