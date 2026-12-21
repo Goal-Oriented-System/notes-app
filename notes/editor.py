@@ -18,6 +18,7 @@ from .links import link
 from .pages import page
 from .policy import policy, require_scope
 from .services import NoteError, apply, browser_text, read
+from .url_context import url_context
 
 TITLES = {
     'create_note': 'New note', 'edit_note': 'Edit note', 'delete_note': 'Delete note',
@@ -99,7 +100,7 @@ def destination(request, action, note_id):
     if action.endswith('_label'):
         return link(request, 'labels')
     if note_id and action != 'delete_note':
-        return link(request, 'detail', note_id)
+        return link(request, 'detail', note_id=note_id)
     return link(request, 'index')
 
 
@@ -210,7 +211,10 @@ def submit(request, scope, scope_id, action, ids):
 @login_required
 @csrf_protect
 @require_http_methods(['GET', 'HEAD', 'POST'])
-def editor(request, scope_id, action, scope=None, **ids):
+def editor(request, scope_id=None, action=None, scope=None, **ids):
+    context = url_context(request, scope=scope, scope_id=scope_id)
+    scope, scope_id = context.scope, context.scope_id
+    ids = {name: value for name, value in ids.items() if name not in context.reverse_kwargs}
     if request.GET and (action != 'edit_note' or dict(request.GET) != {'correction': ['1']}):
         raise Http404
     try:

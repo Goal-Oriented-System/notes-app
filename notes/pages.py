@@ -11,6 +11,7 @@ from django.middleware.csrf import get_token
 from .links import link
 from .policy import policy, require_scope
 from .services import NoteError, browse, read
+from .url_context import url_context
 
 
 def page(request, actor, scope_id, template, *, status=200, write=False, **values):
@@ -28,7 +29,11 @@ def page(request, actor, scope_id, template, *, status=200, write=False, **value
 @never_cache
 @login_required
 @require_safe
-def documents(request, scope_id, scope=None, note_id=None, section='notes'):
+def documents(request, scope_id=None, scope=None, note_id=None, section='notes', **route_values):
+    context = url_context(request, scope=scope, scope_id=scope_id)
+    if route_values.keys() - context.reverse_kwargs.keys():
+        raise Http404
+    scope, scope_id = context.scope, context.scope_id
     actor = policy().reader(request, scope_id, scope)
     require_scope(actor, scope_id)
     editable = policy().allowed(actor, scope_id, write=True) is True
@@ -51,23 +56,25 @@ def documents(request, scope_id, scope=None, note_id=None, section='notes'):
                  create_note=link(request, 'create_note'), create_label=link(request, 'create_label'))
     values['links'] = links
     if section == 'labels':
-        values['label_rows'] = [dict(label=row, rename=link(request, 'rename_label', row['id']),
-                                     delete=link(request, 'delete_label', row['id']))
+        values['label_rows'] = [dict(label=row, rename=link(request, 'rename_label', label_id=row['id']),
+                                     delete=link(request, 'delete_label', label_id=row['id']))
                                 for row in values.get('labels', [])]
     elif note_id is not None:
         note = values['note']
-        values['note_links'] = dict(edit=link(request, 'edit_note', note['id']),
-                                    membership=link(request, 'membership', note['id']),
-                                    add_section=link(request, 'add_section', note['id']),
-                                    delete=link(request, 'delete_note', note['id']))
+        values['note_links'] = dict(edit=link(request, 'edit_note', note_id=note['id']),
+                                    membership=link(request, 'membership', note_id=note['id']),
+                                    add_section=link(request, 'add_section', note_id=note['id']),
+                                    delete=link(request, 'delete_note', note_id=note['id']))
         values['section_rows'] = [dict(part=part,
-                                       edit=link(request, 'edit_section', note['id'], part['id']),
-                                       delete=link(request, 'delete_section', note['id'], part['id']))
+                                       edit=link(request, 'edit_section', note_id=note['id'],
+                                                 section_id=part['id']),
+                                       delete=link(request, 'delete_section', note_id=note['id'],
+                                                   section_id=part['id']))
                                   for part in note['sections']]
     else:
         notes = values['notes']
         values['has_notes'] = notes.paginator.count > 0
-        values['note_rows'] = [dict(item=item, url=link(request, 'detail', item['id']),
+        values['note_rows'] = [dict(item=item, url=link(request, 'detail', note_id=item['id']),
                                     preview=item['snippet'][:140] + ('...' if len(item['snippet']) > 140 else ''))
                                for item in notes]
         count = notes.paginator.count

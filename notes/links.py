@@ -1,8 +1,10 @@
 from django.urls import reverse
 
+from .url_context import url_context
 
-def link(request, name, *keys):
+
+def link(request, name, **route_kwargs):
     match = request.resolver_match
-    parent = match.kwargs
-    args = [parent['scope']] if 'scope' in parent else []
-    return reverse(f'{match.namespace}:{name}', args=[*args, parent['scope_id'], *keys])
+    context = url_context(request)
+    kwargs = {**context.reverse_kwargs, **route_kwargs}
+    return reverse(f'{match.namespace}:{name}', kwargs=kwargs)
