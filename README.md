@@ -28,13 +28,25 @@ Sign in at `http://127.0.0.1:8000/`. The owner of a standalone Folder is the onl
 
 Install the wheel with Django and register the host-owned concrete models under the `notes` app label. Point `NOTES_MODEL_MODULE`, `NOTES_POLICY` and `NOTES_INTEGRATION` at host code, and set `MIGRATION_MODULES['notes']` to the host's migration package. The host owns concrete relationships, project or organization scoping, authorization, tracking records and schema migrations.
 
-Mount the supplied URLs at a host route whose captured scope argument is named `scope_id`. Notes keeps the same write handlers regardless of whether the installation scopes by a standalone folder or a host project:
+The existing `scope_id` route works for mounts that include a scope segment. For direct project mounts with no scope segment, set `NOTES_URL_CONTEXT` to a host callable that returns the scoped id and the named parent-route parameters Notes should preserve when reversing links. The standalone folder URLs remain the default when this setting is absent:
 
 ```python
-from django.urls import include, path
+def notes_url_context(request):
+    match = request.resolver_match
+    project = resolve_project_from_mount(match.kwargs)
+    return {
+        'scope': 'project',
+        'scope_id': project.notes_scope_id,
+        'reverse_kwargs': {
+            'organization_key': match.kwargs['organization_key'],
+            'project_key': match.kwargs['project_key'],
+        },
+    }
 
-urlpatterns += [path('projects/<int:scope_id>/notes/', include('notes.urls'))]
+NOTES_URL_CONTEXT = 'host.notes.notes_url_context'
 ```
+
+`reverse_kwargs` names must match captured parameters in the host's mount route. Notes adds its own note, section and label parameters when generating detail, form, redirect and pagination links. The host policy still authorizes every request; URL context maps the mount to the host-owned scope.
 
 The policy must implement `allowed`, `reader`, `prepare`, `writer` and `display_scope`. The integration must implement `scope_queryset`, `scope_fields`, `admit`, `record`, `identity_exists` and `protect_identity`. `admit` runs in the same transaction as the domain write, returns an exact replay or reserves a new operation once, and enforces authorization again after waits. `record` stores before/after results. `protect_identity` permanently reserves a deleted object ID. Keep optional host actions in template overrides through `notes/actions.html` and `notes/edit_actions.html`.
 
