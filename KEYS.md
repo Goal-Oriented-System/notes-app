@@ -1,4 +1,4 @@
-# Notes public IDs, version 1
+# Notes public IDs, version 2
 
 Installations mount the same Notes routes and use the same case-sensitive
 public values. The leading `f-` scope key remains stable for existing
@@ -31,16 +31,18 @@ assert decode_command({"label_ids": ["l-vxmDzq"]}) == {"label_ids": [UUID(int=1)
 
 ## Stability and limits
 
-Use 64-bit Python and sqids 0.5.2 with the explicit alphabet in keys.py,
-minimum payload length 6 and empty blocklist. Scope IDs encode a single
-number. A UUID exceeds the library's single-number limit. Split all 128 bits
-into three unsigned words of 46, 41 and 41 bits from high to low and encode
-them together. The payload is 6–12 characters for folders and 6–25 for UUIDs,
-plus a two-character type prefix. Real random UUIDs usually need most of
-that space. No truncation, mutable lookup, secret, collision retry or content
-filtering is involved. Treat a codec change as a public link change.
+Use 64-bit Python and sqids 0.5.2 with the explicit alphabet
+`bcdghjklmnpqrstvwxyz`, minimum payload length 6 and the library's default
+blocklist. Scope IDs encode a single number. A UUID exceeds the library's
+single-number limit. Split all 128 bits into three unsigned words of 46, 41
+and 41 bits from high to low and encode them together. The payload is 6–16
+characters for scopes and 6–34 for UUIDs, plus a two-character type prefix.
+No truncation, mutable lookup, secret, collision retry or content filtering
+is involved. Treat a codec change as a public link change.
 Decoding checks type, alphabet, length, word count, ranges and exact
-re-encoding. Raw UUIDs, numeric folder paths and aliases are rejected.
+re-encoding. The v2 alphabet intentionally changes public values; old v1
+Sqids are not accepted. Raw UUIDs, numeric folder paths and aliases are
+rejected.
 
 The encoding is reversible. Always check the current principal, parent
 scope and command permissions. A well-formed key can identify a

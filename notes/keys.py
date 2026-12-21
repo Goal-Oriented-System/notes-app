@@ -1,4 +1,4 @@
-"""Notes public keys v1. No database lookups, including for deleted targets."""
+"""Notes public keys v2. No database lookups, including for deleted targets."""
 
 import re
 from uuid import UUID
@@ -7,12 +7,12 @@ from sqids import Sqids
 
 
 # Pin all encoding inputs. The third-party default blocklist can change.
-_codec = Sqids(alphabet='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
-               min_length=6, blocklist=[])
+_ALPHABET = 'bcdghjklmnpqrstvwxyz'
+_codec = Sqids(alphabet=_ALPHABET, min_length=6)
 
 
 class ScopeKey:
-    regex = r'f-[a-zA-Z0-9]{6,12}'
+    regex = r'f-[bcdghjklmnpqrstvwxyz]{6,34}'
 
     def to_url(self, value):
         if type(value) is not int or not 0 < value < 2**63:
@@ -60,14 +60,14 @@ class _ObjectKey:
 
 class NoteKey(_ObjectKey):
     prefix = 'n-'
-    regex = prefix + r'[a-zA-Z0-9]{6,25}'
+    regex = prefix + r'[bcdghjklmnpqrstvwxyz]{6,34}'
 
 
 class SectionKey(_ObjectKey):
     prefix = 's-'
-    regex = prefix + r'[a-zA-Z0-9]{6,25}'
+    regex = prefix + r'[bcdghjklmnpqrstvwxyz]{6,34}'
 
 
 class LabelKey(_ObjectKey):
     prefix = 'l-'
-    regex = prefix + r'[a-zA-Z0-9]{6,25}'
+    regex = prefix + r'[bcdghjklmnpqrstvwxyz]{6,34}'
