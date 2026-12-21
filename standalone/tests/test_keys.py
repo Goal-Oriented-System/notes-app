@@ -14,14 +14,16 @@ from .test_documents import Documents, User
 class PublicKeys(SimpleTestCase):
     def test_fixed_vectors_and_word_boundaries(self):
         folder = ScopeKey()
-        for pk, key in [(1, 'f-UkLWZg'), (7, 'f-AXs1ig'), (2**63 - 1, 'f-AqkYhRmbHpEX')]:
+        for pk, key in [(1, 'f-mxtbtl'), (7, 'f-znytrk'),
+                        (2476098, 'f-hhhhhh'), (2476099, 'f-pksssss'),
+                        (2**63 - 1, 'f-zlbvxrqwzchhppkk')]:
             self.assertEqual(folder.to_url(pk), key)
             self.assertEqual(folder.to_python(key), pk)
         for bad in (0, -1, 2**63, True, '7', None, 1.0):
             with self.assertRaises(ValueError):
                 folder.to_url(bad)
-        vectors = {0: 'jfwVp0', 1: 'vxmDzq', 2**41: 'vxmozn', 2**82: 'vomDzn',
-                   2**128 - 1: '54OfaUoGDQYOxpCLyZ6Gbqjwi'}
+        vectors = {0: 'bwlcgb', 1: 'txrbqg', 2**41: 'txrtqd', 2**82: 'tjrbqd',
+                   2**128 - 1: 'rspvlhdhswdmxsxmpztcvvqjqbjknhgmmd'}
         for prefix, converter in [('n-', NoteKey()), ('s-', SectionKey()), ('l-', LabelKey())]:
             for number, body in vectors.items():
                 self.assertEqual(converter.to_url(str(UUID(int=number))), prefix + body)
@@ -34,31 +36,34 @@ class PublicKeys(SimpleTestCase):
                     converter.to_url(bad)
 
     def test_reject_aliases_wrong_types_arity_range_and_alphabet(self):
-        cases = [(ScopeKey(), 'f-AXs1ig', 'a', [[0], [1, 2], [1, 2, 3]])]
+        cases = [(ScopeKey(), 'f-znytrk', [[0], [1, 2], [1, 2, 3]])]
         for converter in (NoteKey(), SectionKey(), LabelKey()):
-            cases.append((converter, converter.to_url(UUID(int=1)), '1',
+            cases.append((converter, converter.to_url(UUID(int=1)),
                           [[1], [1, 2], [1, 2, 3, 4], [2**46, 0, 0], [0, 2**41, 0], [0, 0, 2**41]]))
-        for converter, key, suffix, invalid in cases:
-            self.assertEqual(_codec.decode(key[2:]), _codec.decode(key[2:] + suffix))
-            bad_keys = [other for _, other, _, _ in cases if key != other]
+        for converter, key, invalid in cases:
+            bad_keys = [other for _, other, _ in cases if key != other]
             bad_keys.extend(key[:2] + _codec.encode(words) for words in invalid)
-            bad_keys.extend([None, False, 1, [], {}, '', str(UUID(int=1)), '7', key + suffix,
-                             key.upper(), key + '\n', key + '/', key + 'é', key[:2] + 'A' * 26, key[:5]])
+            bad_keys.extend([None, False, 1, [], {}, '', str(UUID(int=1)), '7',
+                             key.upper(), key + '\n', key + '/', key + 'é',
+                             key[:2] + 'vxmDzq', key[:2] + 'a' * 26, key[:5]])
             for value in bad_keys:
                 with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                     converter.to_python(value)
 
+        with self.assertRaises(ValueError):
+            ScopeKey().to_python('f-' + 'b' * 17)
+
     def test_only_decode_typed_input_fields(self):
-        body = dict(note_id='n-vxmDzq', section_id='s-vxmDzq', label_id='l-vxmDzq',
-                    label_ids=['l-vxmDzq'], title='n-vxmDzq', version=1)
+        body = dict(note_id='n-txrbqg', section_id='s-txrbqg', label_id='l-txrbqg',
+                    label_ids=['l-txrbqg'], title='n-txrbqg', version=1)
         before = deepcopy(body)
         pk = UUID(int=1)
         self.assertEqual(decode_command(body), dict(body, note_id=pk, section_id=pk,
                                                     label_id=pk, label_ids=[pk]))
         self.assertEqual(body, before)
-        for value in (None, [], 'bad', dict(note_id=pk), dict(section_id='n-vxmDzq'),
-                      dict(label_id=str(pk)), dict(label_ids='l-vxmDzq'), dict(label_ids=None),
-                      dict(label_ids=['l-vxmDzq', 'n-vxmDzq']), dict(label_ids=['l-vxmDzq1'])):
+        for value in (None, [], 'bad', dict(note_id=pk), dict(section_id='n-txrbqg'),
+                      dict(label_id=str(pk)), dict(label_ids='l-txrbqg'), dict(label_ids=None),
+                      dict(label_ids=['l-txrbqg', 'n-txrbqg']), dict(label_ids=['l-txrbqg1'])):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 decode_command(value)
 
