@@ -44,7 +44,8 @@ class PublicKeys(SimpleTestCase):
             bad_keys = [other for _, other, _ in cases if key != other]
             bad_keys.extend(key[:2] + _codec.encode(words) for words in invalid)
             bad_keys.extend([None, False, 1, [], {}, '', str(UUID(int=1)), '7',
-                             key.upper(), key + '\n', key + '/', key + 'é', key[:2] + 'a' * 26, key[:5]])
+                             key.upper(), key + '\n', key + '/', key + 'é',
+                             key[:2] + 'vxmDzq', key[:2] + 'a' * 26, key[:5]])
             for value in bad_keys:
                 with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                     converter.to_python(value)
