@@ -36,8 +36,14 @@ def url_context(request, *, scope=None, scope_id=None):
             raise ImproperlyConfigured('NOTES_URL_CONTEXT reverse_kwargs must be a mapping.')
         return URLContext(resolved_scope, resolved_id, dict(reverse_kwargs))
 
+    route_values = request.resolver_match.kwargs
     if scope_id is None:
-        scope_id = request.resolver_match.kwargs.get('scope_id')
+        scope_id = route_values.get('scope_id')
     if scope_id is None:
         raise ImproperlyConfigured('A scoped Notes URL needs scope_id or NOTES_URL_CONTEXT.')
-    return URLContext(scope, scope_id, {'scope_id': scope_id})
+    if scope is None:
+        scope = route_values.get('scope')
+    reverse_kwargs = {'scope_id': scope_id}
+    if scope is not None:
+        reverse_kwargs['scope'] = scope
+    return URLContext(scope, scope_id, reverse_kwargs)

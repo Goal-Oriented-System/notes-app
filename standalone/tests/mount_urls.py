@@ -7,20 +7,24 @@ from notes import urls as notes_urls
 
 def mounted_context(request):
     values = request.resolver_match.kwargs
+    from standalone.models import Folder
+    folder = Folder.objects.get(owner=request.user)
     return {
         'scope': None,
-        'scope_id': values['folder_id'],
+        'scope_id': folder.pk,
         'reverse_kwargs': {
             'workspace_key': values['workspace_key'],
-            'folder_id': values['folder_id'],
+            'project_key': values['project_key'],
         },
     }
 
 
 urlpatterns = [
     path('', include('standalone.urls')),
-    path('o/<slug:workspace_key>/projects/<notes_scope:folder_id>/notes/',
+    path('o/<slug:workspace_key>/<slug:project_key>/notes/',
          include(notes_urls, namespace='shared_notes')),
-    path('p/<slug:workspace_key>/projects/<notes_scope:folder_id>/notes/',
+    path('p/<slug:workspace_key>/<slug:project_key>/notes/',
          include(notes_urls, namespace='personal_notes')),
+    path('scoped/<str:scope>/<notes_scope:scope_id>/notes/',
+         include(notes_urls, namespace='scoped_notes')),
 ]
